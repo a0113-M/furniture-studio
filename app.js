@@ -108,8 +108,11 @@
     var clean = {};
     for (var t in rep) {
       if (!rep.hasOwnProperty(t) || !BASE_TYPES[t]) continue;
-      var nb = normalizeBoxes(rep[t] && rep[t].boxes);
-      if (nb.length) clean[t] = { boxes: nb, savedAt: (rep[t] && rep[t].savedAt) || Date.now() };
+      var item = normalizeRepairItem(rep[t]);
+      if (item) {
+        item.savedAt = (rep[t] && rep[t].savedAt) || Date.now();
+        clean[t] = item;
+      }
     }
     return clean;
   }
@@ -150,8 +153,8 @@
       var clean = {};
       for (var t in nextRepairs) {
         if (!nextRepairs.hasOwnProperty(t)) continue;
-        var nb = normalizeBoxes(nextRepairs[t] && nextRepairs[t].boxes);
-        if (nb.length) clean[t] = { boxes: nb };
+        var ser = serializeRepairItem(nextRepairs[t]);
+        if (ser) clean[t] = ser;
       }
       var payload = { version: 1, updatedAt: new Date().toISOString(), repairs: clean };
       var body = {
@@ -216,12 +219,50 @@
     }
     return out;
   }
+  /* 每个家具类型支持 4 个视角（对应家具在游戏里的 4 个旋转方向）各自保存一套方块。
+   * 兼容旧格式：只有 boxes 时，4 个视角都使用同一套 boxes。 */
+  function normalizeRepairItem(item) {
+    if (!item) return null;
+    var rawViews = (typeof item === 'object' && !Array.isArray(item) && Array.isArray(item.views)) ? item.views : null;
+    var legacy = [];
+    if (Array.isArray(item)) legacy = normalizeBoxes(item);
+    else if (typeof item === 'object' && Array.isArray(item.boxes)) legacy = normalizeBoxes(item.boxes);
+    var views = [null, null, null, null];
+    var any = false;
+    if (rawViews) {
+      for (var v = 0; v < 4; v++) {
+        var nb = normalizeBoxes(rawViews[v]);
+        if (nb.length) { views[v] = nb; any = true; }
+      }
+    }
+    if (legacy.length) {
+      any = true;
+      for (var v2 = 0; v2 < 4; v2++) if (!views[v2]) views[v2] = normalizeBoxes(legacy);
+    }
+    if (!any) return null;
+    var first = null;
+    for (var k = 0; k < 4; k++) if (views[k] && views[k].length) { first = views[k]; break; }
+    for (var k2 = 0; k2 < 4; k2++) if (!views[k2] || !views[k2].length) views[k2] = normalizeBoxes(first);
+    return { views: views };
+  }
+  function serializeRepairItem(item) {
+    var norm = normalizeRepairItem(item);
+    if (!norm) return null;
+    return {
+      boxes: normalizeBoxes(norm.views[0]),
+      views: [normalizeBoxes(norm.views[0]), normalizeBoxes(norm.views[1]), normalizeBoxes(norm.views[2]), normalizeBoxes(norm.views[3])]
+    };
+  }
   function mergedType(t) {
     var src = BASE_TYPES[t];
     if (!src) return null;
-    var rep = REPAIRS[t] && Array.isArray(REPAIRS[t].boxes) ? REPAIRS[t] : null;
-    var boxes = normalizeBoxes(rep ? rep.boxes : src.boxes);
-    return { name: src.name, w: src.w, d: src.d, boxes: boxes, repaired: !!rep };
+    var norm = REPAIRS[t] ? normalizeRepairItem(REPAIRS[t]) : null;
+    var baseBoxes = normalizeBoxes(src.boxes);
+    var views = [];
+    for (var v = 0; v < 4; v++) {
+      views.push(norm && norm.views[v] ? normalizeBoxes(norm.views[v]) : normalizeBoxes(baseBoxes));
+    }
+    return { name: src.name, w: src.w, d: src.d, views: views, boxes: views[0], repaired: !!norm };
   }
   function buildWorking() {
     var out = {};
@@ -436,7 +477,10 @@
     return { boxes: boxes, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
   }
 
-  function curBoxes() { return working[curType] ? working[curType].boxes : []; }
+  function curBoxes() {
+    var d = working[curType];
+    return d && d.views && d.views[viewRot] ? d.views[viewRot] : [];
+  }
 
   /* 四个编辑角度：每次旋转 90°，四个角度合起来可以摸到 左 / 右 / 前 / 后 / 顶 五个面 */
   // 每个角度下，可见的世界面（wx = 朝相机右侧的面，wz = 朝相机前方的面）对应哪条本地坐标边
@@ -458,7 +502,7 @@
   function updateViewHint() {
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
-      viewHintEl.textContent = '当前角度可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz);
+      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + ' · 4 个角度分别保存';
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -466,9 +510,17 @@
     }
   }
   function setViewRot(r) {
-    viewRot = ((r % 4) + 4) % 4;
+    var next = ((r % 4) + 4) % 4;
+    if (next === viewRot) { updateViewHint(); return; }
+    viewRot = next;
+    var boxes = curBoxes();
+    if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
+    if (expandedBox < 0 && boxes.length) expandedBox = 0;
     updateViewHint();
+    renderParts();
+    updateHead();
     drawPreview();
+    updateMovePanel();
   }
   function updateStageHint(text) {
     if (!stageHint) return;
@@ -490,7 +542,7 @@
     var cvs = typeRow.querySelectorAll('canvas[data-type]');
     for (var i = 0; i < cvs.length; i++) {
       var t = cvs[i].getAttribute('data-type');
-      renderModel(cvs[i], working[t] ? working[t].boxes : [], { rot: 0, lw: 1.05, padPx: 4, fallbackW: 46, fallbackH: 42 });
+      renderModel(cvs[i], working[t] && working[t].views ? working[t].views[0] : [], { rot: 0, lw: 1.05, padPx: 4, fallbackW: 46, fallbackH: 42 });
     }
   }
 
@@ -569,13 +621,24 @@
     var o = normalizeBoxes([b])[0];
     if (!o) return;
     var x0 = o[0], x1 = o[1], y0 = o[2], y1 = o[3], z0 = o[4], z1 = o[5];
-    if (dir === 'left') { var dl = Math.max(-3 - x0, -step); x0 += dl; x1 += dl; }
-    else if (dir === 'right') { var dr = Math.min(3 - x1, step); x0 += dr; x1 += dr; }
-    else if (dir === 'back') { var db = Math.max(-3 - z0, -step); z0 += db; z1 += db; }
-    else if (dir === 'front') { var df = Math.min(3 - z1, step); z0 += df; z1 += df; }
-    else if (dir === 'up') { var du = Math.min(4 - y1, step); y0 += du; y1 += du; }
+    // 先把「当前视角」里的方向换算回方块自身的本地坐标，保证切换哪个角度，方向键都是屏幕上那个方向
+    var dvx = 0, dvz = 0;
+    if (dir === 'left') dvx = -step;
+    else if (dir === 'right') dvx = step;
+    else if (dir === 'back') dvz = -step;
+    else if (dir === 'front') dvz = step;
+    var locDelta = rotXZ(dvx, dvz, (4 - viewRot) % 4);
+    if (locDelta[0]) {
+      var ndx = Math.max(-3 - x0, Math.min(3 - x1, locDelta[0]));
+      x0 += ndx; x1 += ndx;
+    }
+    if (locDelta[1]) {
+      var ndz = Math.max(-3 - z0, Math.min(3 - z1, locDelta[1]));
+      z0 += ndz; z1 += ndz;
+    }
+    if (dir === 'up') { var du = Math.min(4 - y1, step); y0 += du; y1 += du; }
     else if (dir === 'down') { var dd = Math.max(-y0, -step); y0 += dd; y1 += dd; }
-    else return;
+    else if (!locDelta[0] && !locDelta[1]) return;
     var nb = [round3(x0), round3(x1), round3(y0), round3(y1), round3(z0), round3(z1), /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'];
     if (b.length >= 8 && isFinite(Number(b[7]))) nb.push(Number(b[7]));
     boxes[expandedBox] = nb;
@@ -585,23 +648,44 @@
     updateMovePanel();
   }
 
+  var VIEW_NAMES = ['1 右前', '2 左前', '3 左后', '4 右后'];
   function updateMovePanel() {
     var panel = $('movePanel');
     if (!panel) return;
     var title = $('moveTitle');
+    var layerEl = $('moveLayer');
+    var upBtn = $('layerUpBtn');
+    var downBtn = $('layerDownBtn');
     var boxes = curBoxes();
     var n = boxes.length;
     var ok = isOwner && loaded && n > 0 && expandedBox >= 0 && expandedBox < n;
+    var ranks = n ? layerRanks(boxes) : [];
+    var curRank = ok ? ranks[expandedBox] : -1;
     if (title) {
       if (!loaded) title.textContent = '移动部件（加载中…）';
       else if (!n) title.textContent = '移动部件（这件家具还没有部件）';
-      else {
-        var ranks = layerRanks(boxes);
-        title.textContent = '移动部件 ' + (expandedBox + 1) + ' · 第 ' + ((ranks[expandedBox] || 0) + 1) + ' / ' + n + ' 层';
-      }
+      else title.textContent = '移动部件 ' + (expandedBox + 1) + ' · 视角 ' + VIEW_NAMES[viewRot] + '（独立保存）';
     }
+    if (layerEl) layerEl.textContent = n ? ('层级 ' + (curRank + 1) + ' / ' + n) : '层级 -';
+    if (upBtn) upBtn.disabled = !ok || curRank >= n - 1;
+    if (downBtn) downBtn.disabled = !ok || curRank <= 0;
     var btns = panel.querySelectorAll('.mv-btn');
     for (var i = 0; i < btns.length; i++) btns[i].disabled = !ok;
+  }
+
+  function changeLayerAt(bi, dir) {
+    if (!isOwner || !loaded) return;
+    var boxes = curBoxes();
+    if (!boxes[bi]) return;
+    if (shiftLayer(boxes, bi, dir)) {
+      markDirty();
+      renderParts();
+      drawPreview();
+      updateMovePanel();
+      toast('部件 ' + (bi + 1) + ' 在视角 ' + VIEW_NAMES[viewRot] + ' 调整到第 ' + (layerRanks(boxes)[bi] + 1) + ' 层');
+    } else {
+      toast(dir > 0 ? '已经是该视角的最高层了' : '已经是该视角的最底层了');
+    }
   }
 
   function moveDirFromKey(ev) {
@@ -657,6 +741,9 @@
       if (!btn || btn.disabled) return;
       if (ev.detail === 0) fire(btn); // 键盘 Enter / Space 触发按钮时移动一次
     });
+    var upBtn = $('layerUpBtn'), downBtn = $('layerDownBtn');
+    if (upBtn) upBtn.addEventListener('click', function () { changeLayerAt(expandedBox, 1); });
+    if (downBtn) downBtn.addEventListener('click', function () { changeLayerAt(expandedBox, -1); });
   }
   bindMoveButtons();
 
@@ -739,9 +826,11 @@
     var o = dragState.orig;
     var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
     var wdz = (vX[0] * dy - dx * vX[1]) / det;
+    // wdx / wdz 是当前视角方向，换算回方块本地坐标
+    var locDrag = rotXZ(wdx, wdz, (4 - viewRot) % 4);
     var sxz = o[1] - o[0], szz = o[5] - o[4];
-    var cx = Math.max(-3, Math.min(3 - sxz, o[0] + wdx));
-    var cz = Math.max(-3, Math.min(3 - szz, o[4] + wdz));
+    var cx = Math.max(-3, Math.min(3 - sxz, o[0] + locDrag[0]));
+    var cz = Math.max(-3, Math.min(3 - szz, o[4] + locDrag[1]));
     var nb = [
       round3(cx), round3(cx + sxz), round3(o[2]), round3(o[3]), round3(cz), round3(cz + szz),
       /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'
@@ -848,13 +937,6 @@
           '<div class="part-row2">' +
             '<label class="color-field">颜色 <input type="color" data-idx="6" value="' + hex + '"' + (ro ? ' disabled' : '') + '></label>' +
             '<div class="part-btns">' +
-              '<button class="mini" type="button" data-act="layer-up" data-i="' + i + '"' + (ro || layerNo >= total ? ' disabled' : '') + '>↑ 上一层</button>' +
-              '<button class="mini" type="button" data-act="layer-down" data-i="' + i + '"' + (ro || layerNo <= 1 ? ' disabled' : '') + '>↓ 下一层</button>' +
-            '</div>' +
-          '</div>' +
-          '<div class="part-row2">' +
-            '<span class="hint-text">层级越大越靠上显示，也会同步到游戏里</span>' +
-            '<div class="part-btns">' +
               '<button class="mini" type="button" data-act="dup" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>复制</button>' +
               '<button class="mini danger" type="button" data-act="del" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>删除</button>' +
             '</div>' +
@@ -888,7 +970,8 @@
     var isDirty = !!dirty[curType];
     modelTag.textContent = isDirty ? '未保存修改' : (hasRepair ? '已修复 · 已投入游戏' : '官方模型');
     modelTag.className = 'tag' + ((hasRepair && !isDirty) ? ' ok' : '');
-    modelMeta.textContent = modelExtentText(d.boxes) + ' · ' + d.boxes.length + ' 个部件';
+    var allBoxes = d.views ? d.views[0].concat(d.views[1], d.views[2], d.views[3]) : d.boxes;
+    modelMeta.textContent = modelExtentText(allBoxes) + ' · 当前角度 ' + curBoxes().length + ' 个部件';
     var dc = dirtyCount();
     dirtyTag.textContent = dc ? ('有 ' + dc + ' 件家具的修复还没保存') : (hasRepair ? '当前家具已修复并同步' : '');
     saveBtn.disabled = !isOwner || dc === 0;
@@ -998,16 +1081,7 @@
       var boxes = curBoxes();
       if (!boxes[bi]) return;
       if (act === 'layer-up' || act === 'layer-down') {
-        var dir = act === 'layer-up' ? 1 : -1;
-        if (shiftLayer(boxes, bi, dir)) {
-          markDirty();
-          renderParts();
-          drawPreview();
-          updateMovePanel();
-          toast('部件 ' + (bi + 1) + ' 已调整到第 ' + (layerRanks(boxes)[bi] + 1) + ' 层');
-        } else {
-          toast(dir > 0 ? '已经是最高层了' : '已经是最底层了');
-        }
+        changeLayerAt(bi, act === 'layer-up' ? 1 : -1);
       } else if (act === 'dup') {
         ensureLayers(boxes);
         var copy = clone(boxes[bi]);
@@ -1095,17 +1169,22 @@
     for (var i = 0; i < keys.length; i++) {
       var t = keys[i], d = working[t];
       if (!d) continue;
-      var nb = normalizeBoxes(d.boxes);
-      if (!nb.length) { toast('「' + (d.name || t) + '」至少要保留 1 个部件'); return; }
-      next[t] = { boxes: nb };
+      if (!d.views) d.views = [d.boxes, d.boxes, d.boxes, d.boxes];
+      var outViews = [];
+      for (var v = 0; v < 4; v++) {
+        var nb = normalizeBoxes(d.views[v]);
+        if (!nb.length) { toast('「' + (d.name || t) + '」在视角 ' + VIEW_NAMES[v] + ' 至少要保留 1 个部件'); return; }
+        outViews.push(nb);
+      }
+      next[t] = { boxes: normalizeBoxes(outViews[0]), views: outViews };
     }
     saveBtn.disabled = true;
     backendSaveAll(next, 'Update furniture repairs: ' + keys.join(', ')).then(function (res) {
-      REPAIRS = res.repairs || next;
+      REPAIRS = normalizeRepairsMap(res.repairs || next);
       dirty = {};
       working = buildWorking();
       refreshCurrent();
-      toast('已保存并投入游戏（' + keys.length + ' 件家具）· 所有玩家刷新后同步生效');
+      toast('已保存并投入游戏（' + keys.length + ' 件家具 · 4 个视角分别保存）· 所有玩家刷新后同步生效');
     }).catch(function (err) {
       if (err && err.status === 401) sessionExpired(err.message);
       else toast('保存失败：' + (err && err.message ? err.message : '网络错误'));
@@ -1121,12 +1200,12 @@
   function doReset() {
     if (!isOwner || !loaded) return;
     backendResetType(curType).then(function (res) {
-      REPAIRS = res.repairs || {};
+      REPAIRS = normalizeRepairsMap(res.repairs || {});
       delete dirty[curType];
       buildWorkingType(curType);
       expandedBox = 0;
       refreshCurrent();
-      toast('已把「' + (working[curType] ? working[curType].name : curType) + '」还原为官方模型');
+      toast('已把「' + (working[curType] ? working[curType].name : curType) + '」的 4 个视角还原为官方模型');
     }).catch(function (err) {
       if (err && err.status === 401) sessionExpired(err.message);
       else toast('还原失败：' + (err && err.message ? err.message : '网络错误'));
@@ -1141,8 +1220,14 @@
     if (!isOwner || !loaded) return;
     backendFetchRepairs().then(function (res) {
       var data = (res && res.repairs) || REPAIRS || {};
-      if (!Object.keys(data).length) { toast('还没有保存任何修复'); return; }
-      var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: data }, null, 2);
+      var exportData = {};
+      for (var t in data) {
+        if (!data.hasOwnProperty(t)) continue;
+        var ser = serializeRepairItem(data[t]);
+        if (ser) exportData[t] = ser;
+      }
+      if (!Object.keys(exportData).length) { toast('还没有保存任何修复'); return; }
+      var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: exportData }, null, 2);
       var blob = new Blob([text], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -1173,17 +1258,21 @@
         var n = 0;
         for (var t in rep) {
           if (!rep.hasOwnProperty(t) || !BASE_TYPES[t]) continue;
-          var nb = normalizeBoxes(rep[t] && rep[t].boxes);
-          if (nb.length) { next[t] = { boxes: nb }; n++; }
+          var item = normalizeRepairItem(rep[t]);
+          if (item) {
+            var ser = serializeRepairItem(item);
+            next[t] = { boxes: ser.boxes, views: ser.views };
+            n++;
+          }
         }
         if (!n) throw new Error('empty');
         ensureVerified(function () {
           backendSaveAll(next, 'Import furniture repairs').then(function (res) {
-            REPAIRS = res.repairs || next;
+            REPAIRS = normalizeRepairsMap(res.repairs || next);
             dirty = {};
             working = buildWorking();
             refreshCurrent();
-            toast('已导入修复包（' + n + ' 件家具）并同步到游戏');
+            toast('已导入修复包（' + n + ' 件家具 · 4 个视角）并同步到游戏');
           }).catch(function (err) {
             if (err && err.status === 401) sessionExpired(err.message);
             else toast('导入失败：' + (err && err.message ? err.message : '网络错误'));
@@ -1325,7 +1414,7 @@
       ORDER = data.order || [];
       CATS = data.cats || [];
       BASE_TYPES = data.base || {};
-      REPAIRS = data.repairs || {};
+      REPAIRS = normalizeRepairsMap(data.repairs);
       curCat = CATS.length ? CATS[0].id : '';
       curType = (CATS.length && CATS[0].types && CATS[0].types[0]) || '';
       working = buildWorking();
