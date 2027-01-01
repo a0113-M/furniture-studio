@@ -18,11 +18,13 @@
   var API_BASE = String(window.FURNI_API_BASE || new URLSearchParams(location.search).get('api') || '').replace(/\/+$/, '');
   var TOKEN_KEY = IS_GITHUB ? 'furni_studio_github_token' : 'furni_studio_token';
   var TOKEN = '';
-  try { TOKEN = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { TOKEN = ''; }
-  var isOwner = false;
+  try { TOKEN = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { TOKEN = ''; }
+  var isOwner = false;      // 是否可以编辑（GitHub 模式加载完成后直接可编辑；后台模式需登录）
+  var ghVerified = false;   // GitHub 模式下本机是否已验证过 Token（保存/同步用）
+  var pendingUnlock = null; // 验证 Token 成功后要继续执行的动作（保存 / 还原 / 导入）
 
   function saveToken() {
-    try { if (TOKEN) sessionStorage.setItem(TOKEN_KEY, TOKEN); else sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
+    try { if (TOKEN) localStorage.setItem(TOKEN_KEY, TOKEN); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
   }
   function apiFetch(path, opts) {
     opts = opts || {};
@@ -49,9 +51,16 @@
   function sessionExpired(msg) {
     TOKEN = '';
     saveToken();
-    isOwner = false;
+    if (IS_GITHUB) ghVerified = false;
+    else isOwner = false;
+    pendingUnlock = null;
     applyMode();
-    toast(msg || (IS_GITHUB ? 'GitHub Token 已失效，请重新验证' : '登录已过期，请重新解锁管理员'));
+    toast(msg || (IS_GITHUB ? 'GitHub Token 已失效，可以继续本地编辑，保存时需重新验证' : '登录已过期，请重新解锁管理员'));
+  }
+  function ensureVerified(action) {
+    if (!IS_GITHUB || ghVerified) { action(); return; }
+    pendingUnlock = action;
+    openLock();
   }
 
   /* ================================================================== GitHub 直连辅助 */
@@ -314,7 +323,7 @@
 
   function renderModel(target, boxesRaw, opts) {
     opts = opts || {};
-    if (!target) return;
+    if (!target) return null;
     var cssW = target.clientWidth, cssH = target.clientHeight;
     if (!cssW || !cssH) { cssW = opts.fallbackW || 320; cssH = opts.fallbackH || 280; }
     var dpr = 2;
@@ -322,7 +331,7 @@
     if (target.width !== pw) target.width = pw;
     if (target.height !== ph) target.height = ph;
     var c2 = target.getContext('2d');
-    if (!c2) return;
+    if (!c2) return null;
     c2.setTransform(dpr, 0, 0, dpr, 0, 0);
     c2.clearRect(0, 0, cssW, cssH);
 
@@ -331,7 +340,7 @@
     if (!boxes.length) {
       c2.fillStyle = '#cbb8a0'; c2.font = '700 12px sans-serif'; c2.textAlign = 'center';
       c2.fillText(opts.emptyText || '暂无部件', cssW / 2, cssH / 2);
-      return;
+      return { boxes: [], handles: [], sc: 0, ox: 0, oy: 0, w: cssW, h: cssH };
     }
     var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minBX = Infinity, maxBX = -Infinity, minBZ = Infinity, maxBZ = -Infinity;
     for (var i = 0; i < boxes.length; i++) {
@@ -350,6 +359,10 @@
     var sc = Math.min((cssW - pad * 2) / bw, (cssH - pad * 2) / bh);
     var ox = cssW / 2 - (minX + maxX) / 2 * sc;
     var oy = cssH / 2 - (minY + maxY) / 2 * sc;
+    // 拖动过程中锁定视图缩放 / 偏移，避免方块缩放导致手指和面“打滑”；松手后再自动居中
+    if (opts.fixedView && opts.fixedView.sc > 0) {
+      sc = opts.fixedView.sc; ox = opts.fixedView.ox; oy = opts.fixedView.oy;
+    }
     function proj(x, y, z) { var r = rawProj(x, y, z); return [ox + r[0] * sc, oy + r[1] * sc]; }
 
     var shadowC = proj((minBX + maxBX) / 2, 0, (minBZ + maxBZ) / 2);
@@ -373,9 +386,12 @@
     var wire = !!opts.wire;
     var lwBase = opts.lw || 1.6;
     var hi = opts.highlight;
-    function poly(pts3, fill, lw, stroke) {
+    function projPoly(pts3) {
       var p2 = [];
       for (var k = 0; k < pts3.length; k++) p2.push(proj(pts3[k][0], pts3[k][1], pts3[k][2]));
+      return p2;
+    }
+    function drawPoly2(p2, fill, lw, stroke) {
       c2.beginPath();
       c2.moveTo(p2[0][0], p2[0][1]);
       for (var k2 = 1; k2 < p2.length; k2++) c2.lineTo(p2[k2][0], p2[k2][1]);
@@ -390,17 +406,115 @@
       var lw = isHi ? lwBase + 0.7 : lwBase;
       var stroke = isHi ? '#c4633c' : INK;
       var top = shadeHex(bx.color, 1.06), zc = bx.color, xc = shadeHex(bx.color, 0.83);
-      poly([[bx.x1, bx.y0, bx.z0], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x1, bx.y1, bx.z0]], xc, lw, stroke);
-      poly([[bx.x0, bx.y0, bx.z1], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]], zc, lw, stroke);
-      poly([[bx.x0, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]], top, lw, stroke);
+      bx.polys = {
+        x: projPoly([[bx.x1, bx.y0, bx.z0], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x1, bx.y1, bx.z0]]),
+        z: projPoly([[bx.x0, bx.y0, bx.z1], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]]),
+        top: projPoly([[bx.x0, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]])
+      };
+      drawPoly2(bx.polys.x, xc, lw, stroke);
+      drawPoly2(bx.polys.z, zc, lw, stroke);
+      drawPoly2(bx.polys.top, top, lw, stroke);
     }
+
+    // 可拖动的面手柄：顶面 / 世界 +x 面 / 世界 +z 面（切换到另外 3 个角度可以摸到左、后等所有侧面）
+    var handles = [];
+    if (opts.handles && hi != null) {
+      var hiBox = null;
+      for (var hb = 0; hb < boxes.length; hb++) if (boxes[hb].idx === hi) { hiBox = boxes[hb]; break; }
+      if (hiBox) {
+        function center(p2) {
+          var sx = 0, sy = 0;
+          for (var k = 0; k < p2.length; k++) { sx += p2[k][0]; sy += p2[k][1]; }
+          return [sx / p2.length, sy / p2.length];
+        }
+        var cTop = center(hiBox.polys.top), cX = center(hiBox.polys.x), cZ = center(hiBox.polys.z);
+        handles = [
+          { kind: 'top', x: cTop[0], y: cTop[1] },
+          { kind: 'wx', x: cX[0], y: cX[1] },
+          { kind: 'wz', x: cZ[0], y: cZ[1] }
+        ];
+        var R = opts.handleR || 10.5;
+        function norm2(x, y) { var l = Math.sqrt(x * x + y * y) || 1; return [x / l, y / l]; }
+        var dirTop = [0, -1];
+        var dirX = norm2(CY, SP * SY);
+        var dirZ = norm2(-SY, SP * CY);
+        for (var hi2 = 0; hi2 < handles.length; hi2++) {
+          var hd = handles[hi2];
+          c2.save();
+          c2.shadowColor = 'rgba(50,35,20,.28)'; c2.shadowBlur = 6; c2.shadowOffsetY = 2;
+          c2.beginPath(); c2.arc(hd.x, hd.y, R, 0, TAU); c2.fillStyle = '#f3b55c'; c2.fill();
+          c2.shadowColor = 'transparent'; c2.shadowBlur = 0; c2.shadowOffsetY = 0;
+          c2.beginPath(); c2.arc(hd.x, hd.y, R, 0, TAU);
+          c2.lineWidth = 2.4; c2.strokeStyle = '#fffaf0'; c2.stroke();
+          var dir = hd.kind === 'top' ? dirTop : (hd.kind === 'wx' ? dirX : dirZ);
+          var L = R * 0.44, H = R * 0.24, ang = 0.62;
+          var ex = hd.x + dir[0] * L, ey = hd.y + dir[1] * L;
+          var sx = hd.x - dir[0] * L, sy = hd.y - dir[1] * L;
+          c2.beginPath();
+          c2.moveTo(sx, sy); c2.lineTo(ex, ey);
+          function arrowHead(px, py, dx, dy) {
+            var a1 = Math.atan2(dy, dx) + ang, a2 = Math.atan2(dy, dx) - ang;
+            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a1) * H, py - Math.sin(a1) * H);
+            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a2) * H, py - Math.sin(a2) * H);
+          }
+          arrowHead(ex, ey, dir[0], dir[1]);
+          arrowHead(sx, sy, -dir[0], -dir[1]);
+          c2.strokeStyle = '#fffaf0'; c2.lineWidth = 1.9; c2.lineCap = 'round'; c2.stroke();
+          c2.restore();
+        }
+      }
+    }
+    return { boxes: boxes, handles: handles, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
   }
 
   function curBoxes() { return working[curType] ? working[curType].boxes : []; }
-  function drawPreview() {
-    renderModel(viewCanvas, curBoxes(), {
-      rot: viewRot, wire: wireMode, highlight: expandedBox, lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
-      emptyText: loaded ? '暂无部件' : '正在连接后台…'
+
+  /* 四个编辑角度：每次旋转 90°，四个角度合起来可以摸到 左 / 右 / 前 / 后 / 顶 五个面 */
+  // 每个角度下，可见的世界面（wx = 朝相机右侧的面，wz = 朝相机前方的面）对应哪条本地坐标边
+  // axis: 盒子数组下标基准（0=X, 4=Z），side: 1=最大边，0=最小边
+  var FACE_MAP = [
+    { wx: { axis: 0, side: 1, name: '右面（X 最大）' }, wz: { axis: 4, side: 1, name: '前面（Z 最大）' } },
+    { wx: { axis: 4, side: 1, name: '前面（Z 最大）' }, wz: { axis: 0, side: 0, name: '左面（X 最小）' } },
+    { wx: { axis: 0, side: 0, name: '左面（X 最小）' }, wz: { axis: 4, side: 0, name: '后面（Z 最小）' } },
+    { wx: { axis: 4, side: 0, name: '后面（Z 最小）' }, wz: { axis: 0, side: 1, name: '右面（X 最大）' } }
+  ];
+
+  var previewInfo = null;
+  var viewHintEl = $('viewHint');
+  var viewBar = $('viewBar');
+  function shortFace(f) {
+    if (f.axis === 0) return f.side === 1 ? '右面' : '左面';
+    return f.side === 1 ? '前面' : '后面';
+  }
+  function updateViewHint() {
+    if (viewHintEl) {
+      var fm = FACE_MAP[viewRot];
+      viewHintEl.textContent = '可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + '（橙点可拖）';
+    }
+    if (viewBar) {
+      var chips = viewBar.querySelectorAll('.view-chip');
+      for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('active', parseInt(chips[i].getAttribute('data-rot'), 10) === viewRot);
+    }
+  }
+  function setViewRot(r) {
+    viewRot = ((r % 4) + 4) % 4;
+    updateViewHint();
+    drawPreview();
+  }
+  function updateStageHint(text) {
+    if (!stageHint) return;
+    if (text) { stageHint.textContent = text; return; }
+    if (!loaded) { stageHint.textContent = IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…'; return; }
+    stageHint.textContent = isOwner
+      ? '点方块选中；拖方块移动，拖橙点改面；切 4 个角度调完所有面后点「保存并投入游戏」'
+      : '只读预览：可以切换角度 / 线稿检查；解锁管理员后才能编辑';
+  }
+
+  function drawPreview(fixedView) {
+    previewInfo = renderModel(viewCanvas, curBoxes(), {
+      rot: viewRot, wire: wireMode, highlight: expandedBox, handles: isOwner && loaded, lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
+      fixedView: fixedView || null,
+      emptyText: loaded ? '暂无部件' : (IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…')
     });
   }
   function drawThumbs() {
@@ -410,6 +524,169 @@
       renderModel(cvs[i], working[t] ? working[t].boxes : [], { rot: 0, lw: 1.05, padPx: 4, fallbackW: 46, fallbackH: 42 });
     }
   }
+
+  /* ================================================================== 预览区直接拖动方块 / 面手柄 */
+  var dragState = null;
+  var HANDLE_HIT_R = 18;
+
+  function canvasPoint(ev) {
+    var rect = viewCanvas.getBoundingClientRect();
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+  function pointInPoly(px, py, poly) {
+    if (!poly || poly.length < 3) return false;
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function hitHandle(pt) {
+    if (!previewInfo || !previewInfo.handles || !previewInfo.handles.length) return null;
+    for (var i = previewInfo.handles.length - 1; i >= 0; i--) {
+      var h = previewInfo.handles[i];
+      var dx = pt.x - h.x, dy = pt.y - h.y;
+      if (Math.sqrt(dx * dx + dy * dy) <= HANDLE_HIT_R) return h;
+    }
+    return null;
+  }
+  function hitBox(pt) {
+    if (!previewInfo || !previewInfo.boxes) return null;
+    // previewInfo.boxes 已经按“从后到前”排好序，倒着找就是先命中前面的方块
+    for (var i = previewInfo.boxes.length - 1; i >= 0; i--) {
+      var b = previewInfo.boxes[i];
+      if (!b.polys) continue;
+      if (pointInPoly(pt.x, pt.y, b.polys.top) || pointInPoly(pt.x, pt.y, b.polys.x) || pointInPoly(pt.x, pt.y, b.polys.z)) return b;
+    }
+    return null;
+  }
+  function round3(n) { return Math.round(n * 1000) / 1000; }
+
+  viewCanvas.addEventListener('pointerdown', function (ev) {
+    if (!isOwner || !loaded) return;
+    if (ev.button != null && ev.button !== 0) return;
+    if (!previewInfo || !previewInfo.sc) return;
+    var pt = canvasPoint(ev);
+    var view = { sc: previewInfo.sc, ox: previewInfo.ox, oy: previewInfo.oy };
+    var h = hitHandle(pt);
+    if (h) {
+      var box = curBoxes()[expandedBox];
+      if (!box) return;
+      var orig = normalizeBoxes([box])[0];
+      if (!orig) return;
+      dragState = {
+        mode: h.kind === 'top' ? 'top' : 'face',
+        face: h.kind === 'wx' ? FACE_MAP[viewRot].wx : (h.kind === 'wz' ? FACE_MAP[viewRot].wz : null),
+        boxIdx: expandedBox,
+        startX: pt.x, startY: pt.y,
+        orig: orig,
+        view: view,
+        moved: false
+      };
+    } else {
+      var hit = hitBox(pt);
+      if (!hit) return;
+      if (expandedBox !== hit.idx) {
+        expandedBox = hit.idx;
+        renderParts();
+        drawPreview();
+      }
+      var box2 = curBoxes()[expandedBox];
+      var orig2 = box2 ? normalizeBoxes([box2])[0] : null;
+      if (!orig2) return;
+      dragState = {
+        mode: 'move',
+        boxIdx: expandedBox,
+        startX: pt.x, startY: pt.y,
+        orig: orig2,
+        view: view,
+        moved: false
+      };
+    }
+    try { viewCanvas.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+    viewCanvas.style.cursor = 'grabbing';
+    ev.preventDefault();
+  });
+
+  viewCanvas.addEventListener('pointermove', function (ev) {
+    if (!dragState) {
+      if (isOwner && loaded && previewInfo) {
+        var hp = canvasPoint(ev);
+        viewCanvas.style.cursor = hitHandle(hp) ? 'grab' : (hitBox(hp) ? 'move' : 'default');
+      }
+      return;
+    }
+    var pt = canvasPoint(ev);
+    var dx = pt.x - dragState.startX, dy = pt.y - dragState.startY;
+    if (!dragState.moved) {
+      if (dx * dx + dy * dy < 9) return;
+      dragState.moved = true;
+    }
+    var sc = dragState.view.sc;
+    var vX = [sc * CY, sc * SP * SY];   // 世界 +X 在屏幕上的方向
+    var vZ = [-sc * SY, sc * SP * CY];  // 世界 +Z 在屏幕上的方向
+    var vY = [0, -sc * CP];             // 世界 +Y 在屏幕上的方向（屏幕向上）
+    var boxes = curBoxes();
+    var b = boxes[dragState.boxIdx];
+    if (!b) return;
+    var o = dragState.orig;
+    var nx0 = o[0], nx1 = o[1], ny0 = o[2], ny1 = o[3], nz0 = o[4], nz1 = o[5];
+    var hint = '';
+    if (dragState.mode === 'top') {
+      var aY = (dx * vY[0] + dy * vY[1]) / (vY[0] * vY[0] + vY[1] * vY[1]);
+      ny1 = Math.max(o[2] + 0.02, Math.min(4, o[3] + aY));
+      hint = '顶面高度 Y 最大 → ' + fmtNum(ny1) + ' m';
+    } else if (dragState.mode === 'face') {
+      var f = dragState.face;
+      var v = f.axis === 0 ? vX : vZ;
+      var a = (dx * v[0] + dy * v[1]) / (v[0] * v[0] + v[1] * v[1]);
+      var delta = a * (f.side === 1 ? 1 : -1);
+      if (f.axis === 0) {
+        if (f.side === 1) nx1 = Math.max(o[0] + 0.02, Math.min(3, o[1] + delta));
+        else nx0 = Math.min(o[1] - 0.02, Math.max(-3, o[0] + delta));
+      } else {
+        if (f.side === 1) nz1 = Math.max(o[4] + 0.02, Math.min(3, o[5] + delta));
+        else nz0 = Math.min(o[5] - 0.02, Math.max(-3, o[4] + delta));
+      }
+      hint = '调整 ' + f.name + ' → ' + fmtNum(f.side === 1 ? (f.axis === 0 ? nx1 : nz1) : (f.axis === 0 ? nx0 : nz0)) + ' m';
+    } else if (dragState.mode === 'move') {
+      var det = vX[0] * vZ[1] - vZ[0] * vX[1];
+      if (!det) return;
+      var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
+      var wdz = (vX[0] * dy - dx * vX[1]) / det;
+      var sxz = o[1] - o[0], szz = o[5] - o[4];
+      var cx = Math.max(-3, Math.min(3 - sxz, o[0] + wdx));
+      var cz = Math.max(-3, Math.min(3 - szz, o[4] + wdz));
+      nx0 = cx; nx1 = cx + sxz;
+      nz0 = cz; nz1 = cz + szz;
+      hint = '移动部件 ' + (dragState.boxIdx + 1) + ' → X ' + fmtNum(nx0) + '～' + fmtNum(nx1) + ' · Z ' + fmtNum(nz0) + '～' + fmtNum(nz1);
+    }
+    boxes[dragState.boxIdx] = [
+      round3(nx0), round3(nx1), round3(ny0), round3(ny1), round3(nz0), round3(nz1),
+      /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'
+    ];
+    markDirty();
+    renderParts();
+    drawPreview(dragState.view);
+    if (stageHint) stageHint.textContent = hint;
+    ev.preventDefault();
+  });
+
+  function endDrag(ev) {
+    if (!dragState) return;
+    var moved = dragState.moved;
+    dragState = null;
+    try { if (ev && ev.pointerId != null) viewCanvas.releasePointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+    viewCanvas.style.cursor = 'default';
+    if (moved) {
+      drawPreview(); // 松手后恢复自动居中 / 自适应缩放
+      updateStageHint();
+    }
+  }
+  viewCanvas.addEventListener('pointerup', endDrag);
+  viewCanvas.addEventListener('pointercancel', endDrag);
+  viewCanvas.addEventListener('pointerleave', function () { if (!dragState) viewCanvas.style.cursor = 'default'; });
 
   /* ================================================================== 界面渲染 */
   function fmtNum(v) {
@@ -536,14 +813,36 @@
     wireBtn.disabled = false;
   }
   function applyMode() {
-    document.body.classList.toggle('readonly', !isOwner);
-    roBanner.hidden = isOwner;
-    modeBadge.textContent = isOwner ? '管理员 · 可编辑' : '只读 · 浏览中';
-    modeBadge.classList.toggle('owner', isOwner);
-    stageHint.textContent = isOwner
-      ? '点部件展开编辑；改完点「保存并投入游戏」，所有玩家刷新后同步生效'
-      : '只读预览：可以旋转视角 / 线稿检查；解锁管理员后才能编辑';
+    var canEdit = isOwner;
+    document.body.classList.toggle('readonly', !canEdit);
+    if (modeBadge) {
+      if (IS_GITHUB) {
+        if (!loaded) {
+          modeBadge.textContent = '只读 · 加载失败';
+          modeBadge.classList.remove('owner', 'local');
+          modeBadge.title = '';
+        } else if (ghVerified) {
+          modeBadge.textContent = '管理员 · 已同步';
+          modeBadge.classList.add('owner');
+          modeBadge.classList.remove('local');
+          modeBadge.title = '已记住 GitHub Token；点击可退出同步验证';
+        } else {
+          modeBadge.textContent = '编辑模式 · 未验证';
+          modeBadge.classList.remove('owner');
+          modeBadge.classList.add('local');
+          modeBadge.title = '点击验证 GitHub Token（保存前需要）';
+        }
+      } else {
+        modeBadge.textContent = isOwner ? '管理员 · 可编辑' : '只读 · 浏览中';
+        modeBadge.classList.toggle('owner', isOwner);
+        modeBadge.classList.remove('local');
+        modeBadge.title = isOwner ? '点击退出管理员编辑模式' : '';
+      }
+    }
+    if (roBanner) roBanner.hidden = canEdit;
+    updateStageHint();
     renderAll();
+    updateViewHint();
   }
   function renderAll() {
     renderCats();
@@ -696,9 +995,14 @@
     toast('已添加部件 ' + boxes.length + '，修改坐标即可');
   });
 
+  if (viewBar) viewBar.addEventListener('click', function (ev) {
+    var chip = ev.target.closest ? ev.target.closest('.view-chip') : null;
+    if (!chip) return;
+    var r = parseInt(chip.getAttribute('data-rot'), 10);
+    if (isFinite(r)) setViewRot(r);
+  });
   rotBtn.addEventListener('click', function () {
-    viewRot = (viewRot + 1) % 4;
-    drawPreview();
+    setViewRot(viewRot + 1);
   });
   wireBtn.addEventListener('click', function () {
     wireMode = !wireMode;
@@ -706,7 +1010,7 @@
     drawPreview();
   });
 
-  saveBtn.addEventListener('click', function () {
+  function doSave() {
     if (!isOwner || !loaded) return;
     var keys = [];
     for (var k in dirty) if (dirty.hasOwnProperty(k) && dirty[k]) keys.push(k);
@@ -731,9 +1035,14 @@
       else toast('保存失败：' + (err && err.message ? err.message : '网络错误'));
       updateHead();
     });
+  }
+  saveBtn.addEventListener('click', function () {
+    if (!isOwner || !loaded) return;
+    if (!dirtyCount()) return;
+    ensureVerified(doSave);
   });
 
-  resetBtn.addEventListener('click', function () {
+  function doReset() {
     if (!isOwner || !loaded) return;
     backendResetType(curType).then(function (res) {
       REPAIRS = res.repairs || {};
@@ -746,6 +1055,10 @@
       if (err && err.status === 401) sessionExpired(err.message);
       else toast('还原失败：' + (err && err.message ? err.message : '网络错误'));
     });
+  }
+  resetBtn.addEventListener('click', function () {
+    if (!isOwner || !loaded) return;
+    ensureVerified(doReset);
   });
 
   exportBtn.addEventListener('click', function () {
@@ -788,15 +1101,17 @@
           if (nb.length) { next[t] = { boxes: nb }; n++; }
         }
         if (!n) throw new Error('empty');
-        backendSaveAll(next, 'Import furniture repairs').then(function (res) {
-          REPAIRS = res.repairs || next;
-          dirty = {};
-          working = buildWorking();
-          refreshCurrent();
-          toast('已导入修复包（' + n + ' 件家具）并同步到游戏');
-        }).catch(function (err) {
-          if (err && err.status === 401) sessionExpired(err.message);
-          else toast('导入失败：' + (err && err.message ? err.message : '网络错误'));
+        ensureVerified(function () {
+          backendSaveAll(next, 'Import furniture repairs').then(function (res) {
+            REPAIRS = res.repairs || next;
+            dirty = {};
+            working = buildWorking();
+            refreshCurrent();
+            toast('已导入修复包（' + n + ' 件家具）并同步到游戏');
+          }).catch(function (err) {
+            if (err && err.status === 401) sessionExpired(err.message);
+            else toast('导入失败：' + (err && err.message ? err.message : '网络错误'));
+          });
         });
       } catch (e) {
         toast('修复包格式不正确，导入失败');
@@ -810,7 +1125,7 @@
   function applyModeLabels() {
     if (!IS_GITHUB) return;
     if (lockTitle) lockTitle.textContent = 'GitHub 管理员验证';
-    if (lockDesc) lockDesc.textContent = '请输入只有你有写权限的 GitHub Token（Fine-grained token，仅限该仓库 Contents 读写）。其他用户没有 Token，只能只读预览；Token 只保存在当前标签页。';
+    if (lockDesc) lockDesc.textContent = '编辑功能已直接开放；保存 / 还原 / 导入同步时需要验证你对仓库有写权限的 GitHub Token（Fine-grained token，仅限该仓库 Contents 读写）。验证成功后会记住在这个浏览器，以后打开可直接保存；公共电脑可点右上角「管理员 · 已同步」退出。';
     pinInput.placeholder = 'GitHub Token';
     try { pinInput.removeAttribute('inputmode'); } catch (e) { /* 忽略 */ }
     if (unlockBtn) unlockBtn.textContent = '管理员验证';
@@ -822,7 +1137,10 @@
     lockMask.hidden = false;
     setTimeout(function () { try { pinInput.focus(); } catch (e) { /* 忽略 */ } }, 30);
   }
-  function closeLock() { lockMask.hidden = true; }
+  function closeLock() {
+    lockMask.hidden = true;
+    pendingUnlock = null;
+  }
   function tryUnlock() {
     var pin = (pinInput.value || '').trim();
     if (!pin) { lockErr.textContent = IS_GITHUB ? '请输入 GitHub Token' : '请输入管理员密码'; return; }
@@ -835,9 +1153,13 @@
       TOKEN = data.token || '';
       saveToken();
       isOwner = true;
-      closeLock();
+      if (IS_GITHUB) ghVerified = true;
+      var nextAction = pendingUnlock;
+      pendingUnlock = null;
+      lockMask.hidden = true;
       applyMode();
-      toast(IS_GITHUB ? '已通过 GitHub 验证，解锁管理员编辑模式' : '已解锁管理员编辑模式');
+      toast(IS_GITHUB ? '已通过 GitHub 验证，本机已记住 Token，可以保存同步了' : '已解锁管理员编辑模式');
+      if (nextAction) nextAction();
     }).catch(function (err) {
       if (IS_GITHUB) {
         lockErr.textContent = (err && err.message) ? err.message : 'GitHub Token 验证失败';
@@ -847,7 +1169,21 @@
       try { pinInput.select(); } catch (e) { /* 忽略 */ }
     }).then(function () { pinOk.disabled = false; });
   }
-  unlockBtn.addEventListener('click', openLock);
+  unlockBtn.addEventListener('click', function () { pendingUnlock = null; openLock(); });
+  modeBadge.addEventListener('click', function () {
+    if (!IS_GITHUB || !loaded) return;
+    if (ghVerified) {
+      TOKEN = '';
+      ghVerified = false;
+      pendingUnlock = null;
+      saveToken();
+      applyMode();
+      toast('已退出同步验证并清除本机 Token，仍可继续本地编辑；保存时需重新验证');
+    } else {
+      pendingUnlock = null;
+      openLock();
+    }
+  });
   pinOk.addEventListener('click', tryUnlock);
   pinCancel.addEventListener('click', closeLock);
   pinInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') tryUnlock(); });
@@ -885,10 +1221,18 @@
         REPAIRS = reps || {};
         working = buildWorking();
         loaded = true;
+        isOwner = true; // GitHub 模式：打开即可直接编辑，保存/同步时才需要验证 Token
         if (TOKEN) {
-          return verifyGitHubToken(TOKEN).then(function () { isOwner = true; }).catch(function () { isOwner = false; TOKEN = ''; saveToken(); });
+          return verifyGitHubToken(TOKEN).then(function () {
+            ghVerified = true;
+          }).catch(function () {
+            ghVerified = false;
+            TOKEN = '';
+            saveToken();
+            toast('本机保存的 GitHub Token 已失效，仍可直接编辑；保存时需要重新验证');
+          });
         }
-        isOwner = false;
+        ghVerified = false;
       }).then(function () {
         applyMode();
       }).catch(function (err) {
