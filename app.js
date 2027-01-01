@@ -202,11 +202,16 @@
       if (!/^#[0-9a-f]{6}$/.test(color)) color = '#cccccc';
       var r = function (v) { return Math.round(v * 1000) / 1000; };
       var cl = function (v, a, c) { return Math.max(a, Math.min(c, v)); };
-      out.push([
+      var row = [
         r(cl(Math.min(x0, x1), -10, 10)), r(cl(Math.max(x0, x1), -10, 10)),
         r(cl(Math.min(y0, y1), 0, 10)), r(cl(Math.max(y0, y1), 0, 10)),
         r(cl(Math.min(z0, z1), -10, 10)), r(cl(Math.max(z0, z1), -10, 10)), color
-      ]);
+      ];
+      // 第 8 位是可选的「层级」：数字越大画得越靠上层；没有则沿用按高度自动排序
+      if (b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]))) {
+        row.push(Math.max(0, Math.min(599, Math.round(Number(b[7])))));
+      }
+      out.push(row);
       if (out.length >= 600) break;
     }
     return out;
@@ -312,9 +317,11 @@
       var xs = [], zs = [];
       var cs = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       for (var c = 0; c < 4; c++) { var q = rotXZ(cs[c][0], cs[c][1], rot); xs.push(q[0]); zs.push(q[1]); }
+      var hasLayer = b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]));
       out.push({
         x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: y0, y1: y1,
         z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), color: /^#[0-9a-fA-F]{6}$/.test(b[6]) ? b[6] : '#cccccc',
+        layer: hasLayer ? Math.round(Number(b[7])) : NaN,
         idx: i
       });
     }
@@ -375,13 +382,23 @@
     c2.fillStyle = sg; c2.beginPath(); c2.arc(0, 0, shadowR, 0, TAU); c2.fill();
     c2.restore();
 
-    boxes.sort(function (p, q) {
-      if (Math.abs(p.y0 - q.y0) > 0.001) return p.y0 - q.y0;
-      var dp = ((p.x0 + p.x1) / 2) * CAM_X + ((p.z0 + p.z1) / 2) * CAM_Z;
-      var dq = ((q.x0 + q.x1) / 2) * CAM_X + ((q.z0 + q.z1) / 2) * CAM_Z;
-      if (Math.abs(dp - dq) > 1e-6) return dp - dq;
-      return p.idx - q.idx;
-    });
+    // 全部方块都设置了「层级」时按层级从小到大画（大的在上层）；否则按高度 / 距离自动排序
+    var allLayered = true;
+    for (var li = 0; li < boxes.length; li++) if (!isFinite(boxes[li].layer)) { allLayered = false; break; }
+    if (allLayered) {
+      boxes.sort(function (p, q) {
+        if (p.layer !== q.layer) return p.layer - q.layer;
+        return p.idx - q.idx;
+      });
+    } else {
+      boxes.sort(function (p, q) {
+        if (Math.abs(p.y0 - q.y0) > 0.001) return p.y0 - q.y0;
+        var dp = ((p.x0 + p.x1) / 2) * CAM_X + ((p.z0 + p.z1) / 2) * CAM_Z;
+        var dq = ((q.x0 + q.x1) / 2) * CAM_X + ((q.z0 + q.z1) / 2) * CAM_Z;
+        if (Math.abs(dp - dq) > 1e-6) return dp - dq;
+        return p.idx - q.idx;
+      });
+    }
 
     var wire = !!opts.wire;
     var lwBase = opts.lw || 1.6;
@@ -416,55 +433,7 @@
       drawPoly2(bx.polys.top, top, lw, stroke);
     }
 
-    // 可拖动的面手柄：顶面 / 世界 +x 面 / 世界 +z 面（切换到另外 3 个角度可以摸到左、后等所有侧面）
-    var handles = [];
-    if (opts.handles && hi != null) {
-      var hiBox = null;
-      for (var hb = 0; hb < boxes.length; hb++) if (boxes[hb].idx === hi) { hiBox = boxes[hb]; break; }
-      if (hiBox) {
-        function center(p2) {
-          var sx = 0, sy = 0;
-          for (var k = 0; k < p2.length; k++) { sx += p2[k][0]; sy += p2[k][1]; }
-          return [sx / p2.length, sy / p2.length];
-        }
-        var cTop = center(hiBox.polys.top), cX = center(hiBox.polys.x), cZ = center(hiBox.polys.z);
-        handles = [
-          { kind: 'top', x: cTop[0], y: cTop[1] },
-          { kind: 'wx', x: cX[0], y: cX[1] },
-          { kind: 'wz', x: cZ[0], y: cZ[1] }
-        ];
-        var R = opts.handleR || 10.5;
-        function norm2(x, y) { var l = Math.sqrt(x * x + y * y) || 1; return [x / l, y / l]; }
-        var dirTop = [0, -1];
-        var dirX = norm2(CY, SP * SY);
-        var dirZ = norm2(-SY, SP * CY);
-        for (var hi2 = 0; hi2 < handles.length; hi2++) {
-          var hd = handles[hi2];
-          c2.save();
-          c2.shadowColor = 'rgba(50,35,20,.28)'; c2.shadowBlur = 6; c2.shadowOffsetY = 2;
-          c2.beginPath(); c2.arc(hd.x, hd.y, R, 0, TAU); c2.fillStyle = '#f3b55c'; c2.fill();
-          c2.shadowColor = 'transparent'; c2.shadowBlur = 0; c2.shadowOffsetY = 0;
-          c2.beginPath(); c2.arc(hd.x, hd.y, R, 0, TAU);
-          c2.lineWidth = 2.4; c2.strokeStyle = '#fffaf0'; c2.stroke();
-          var dir = hd.kind === 'top' ? dirTop : (hd.kind === 'wx' ? dirX : dirZ);
-          var L = R * 0.44, H = R * 0.24, ang = 0.62;
-          var ex = hd.x + dir[0] * L, ey = hd.y + dir[1] * L;
-          var sx = hd.x - dir[0] * L, sy = hd.y - dir[1] * L;
-          c2.beginPath();
-          c2.moveTo(sx, sy); c2.lineTo(ex, ey);
-          function arrowHead(px, py, dx, dy) {
-            var a1 = Math.atan2(dy, dx) + ang, a2 = Math.atan2(dy, dx) - ang;
-            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a1) * H, py - Math.sin(a1) * H);
-            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a2) * H, py - Math.sin(a2) * H);
-          }
-          arrowHead(ex, ey, dir[0], dir[1]);
-          arrowHead(sx, sy, -dir[0], -dir[1]);
-          c2.strokeStyle = '#fffaf0'; c2.lineWidth = 1.9; c2.lineCap = 'round'; c2.stroke();
-          c2.restore();
-        }
-      }
-    }
-    return { boxes: boxes, handles: handles, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
+    return { boxes: boxes, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
   }
 
   function curBoxes() { return working[curType] ? working[curType].boxes : []; }
@@ -489,7 +458,7 @@
   function updateViewHint() {
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
-      viewHintEl.textContent = '可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + '（橙点可拖）';
+      viewHintEl.textContent = '当前角度可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz);
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -506,13 +475,13 @@
     if (text) { stageHint.textContent = text; return; }
     if (!loaded) { stageHint.textContent = IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…'; return; }
     stageHint.textContent = isOwner
-      ? '点方块选中；拖方块移动，拖橙点改面；切 4 个角度调完所有面后点「保存并投入游戏」'
+      ? '点方块选中；方向键 ←→ 左右 · ↑↓ 前后 · Shift+↑↓ 上下，也可按住拖动方块水平移动'
       : '只读预览：可以切换角度 / 线稿检查；解锁管理员后才能编辑';
   }
 
   function drawPreview(fixedView) {
     previewInfo = renderModel(viewCanvas, curBoxes(), {
-      rot: viewRot, wire: wireMode, highlight: expandedBox, handles: isOwner && loaded, lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
+      rot: viewRot, wire: wireMode, highlight: expandedBox, lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
       fixedView: fixedView || null,
       emptyText: loaded ? '暂无部件' : (IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…')
     });
@@ -525,9 +494,171 @@
     }
   }
 
-  /* ================================================================== 预览区直接拖动方块 / 面手柄 */
+  /* ================================================================== 层级计算 / 方向键移动 / 预览拖动 */
+  var MOVE_STEP = 0.05;
   var dragState = null;
-  var HANDLE_HIT_R = 18;
+
+  function layerRanks(boxes) {
+    var n = boxes.length, ranks = new Array(n), all = n > 0;
+    for (var i = 0; i < n; i++) {
+      if (!(boxes[i].length >= 8 && isFinite(Number(boxes[i][7])))) { all = false; break; }
+    }
+    var idxs = [];
+    for (var j = 0; j < n; j++) idxs.push(j);
+    if (all) {
+      idxs.sort(function (p, q) {
+        var lp = Number(boxes[p][7]), lq = Number(boxes[q][7]);
+        if (lp !== lq) return lp - lq;
+        return p - q;
+      });
+    } else {
+      // 没有层级时按默认绘制顺序（高度 y0 → 离相机距离 → 原顺序）计算，和预览渲染一致
+      idxs.sort(function (p, q) {
+        var bp = boxes[p], bq = boxes[q];
+        var py = Math.min(Number(bp[2]), Number(bp[3])), qy = Math.min(Number(bq[2]), Number(bq[3]));
+        if (Math.abs(py - qy) > 0.001) return py - qy;
+        var cp = rotXZ((Number(bp[0]) + Number(bp[1])) / 2, (Number(bp[4]) + Number(bp[5])) / 2, viewRot);
+        var cq = rotXZ((Number(bq[0]) + Number(bq[1])) / 2, (Number(bq[4]) + Number(bq[5])) / 2, viewRot);
+        var dp = cp[0] * CAM_X + cp[1] * CAM_Z, dq = cq[0] * CAM_X + cq[1] * CAM_Z;
+        if (Math.abs(dp - dq) > 1e-6) return dp - dq;
+        return p - q;
+      });
+    }
+    for (var k = 0; k < n; k++) ranks[idxs[k]] = k;
+    return ranks;
+  }
+  function ensureLayers(boxes) {
+    var all = boxes.length > 0;
+    for (var i = 0; i < boxes.length; i++) {
+      if (!(boxes[i].length >= 8 && isFinite(Number(boxes[i][7])))) { all = false; break; }
+    }
+    if (all) return;
+    var ranks = layerRanks(boxes);
+    for (var j = 0; j < boxes.length; j++) boxes[j][7] = ranks[j];
+  }
+  function normalizeLayers(boxes) {
+    if (!boxes.length) return;
+    for (var i = 0; i < boxes.length; i++) {
+      if (!(boxes[i].length >= 8 && isFinite(Number(boxes[i][7])))) return;
+    }
+    var ranks = layerRanks(boxes);
+    for (var j = 0; j < boxes.length; j++) boxes[j][7] = ranks[j];
+  }
+  function shiftLayer(boxes, idx, dir) {
+    if (!boxes[idx]) return false;
+    ensureLayers(boxes);
+    var ranks = layerRanks(boxes);
+    var cur = ranks[idx], target = cur + dir;
+    if (target < 0 || target >= boxes.length) return false;
+    var other = -1;
+    for (var i = 0; i < boxes.length; i++) if (ranks[i] === target) { other = i; break; }
+    if (other < 0) return false;
+    var tmp = boxes[idx][7];
+    boxes[idx][7] = boxes[other][7];
+    boxes[other][7] = tmp;
+    normalizeLayers(boxes);
+    return true;
+  }
+
+  function moveSelected(dir, step) {
+    if (!isOwner || !loaded) return;
+    var boxes = curBoxes();
+    var b = boxes[expandedBox];
+    if (!b) return;
+    step = step || MOVE_STEP;
+    var o = normalizeBoxes([b])[0];
+    if (!o) return;
+    var x0 = o[0], x1 = o[1], y0 = o[2], y1 = o[3], z0 = o[4], z1 = o[5];
+    if (dir === 'left') { var dl = Math.max(-3 - x0, -step); x0 += dl; x1 += dl; }
+    else if (dir === 'right') { var dr = Math.min(3 - x1, step); x0 += dr; x1 += dr; }
+    else if (dir === 'back') { var db = Math.max(-3 - z0, -step); z0 += db; z1 += db; }
+    else if (dir === 'front') { var df = Math.min(3 - z1, step); z0 += df; z1 += df; }
+    else if (dir === 'up') { var du = Math.min(4 - y1, step); y0 += du; y1 += du; }
+    else if (dir === 'down') { var dd = Math.max(-y0, -step); y0 += dd; y1 += dd; }
+    else return;
+    var nb = [round3(x0), round3(x1), round3(y0), round3(y1), round3(z0), round3(z1), /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'];
+    if (b.length >= 8 && isFinite(Number(b[7]))) nb.push(Number(b[7]));
+    boxes[expandedBox] = nb;
+    markDirty();
+    renderParts();
+    drawPreview();
+    updateMovePanel();
+  }
+
+  function updateMovePanel() {
+    var panel = $('movePanel');
+    if (!panel) return;
+    var title = $('moveTitle');
+    var boxes = curBoxes();
+    var n = boxes.length;
+    var ok = isOwner && loaded && n > 0 && expandedBox >= 0 && expandedBox < n;
+    if (title) {
+      if (!loaded) title.textContent = '移动部件（加载中…）';
+      else if (!n) title.textContent = '移动部件（这件家具还没有部件）';
+      else {
+        var ranks = layerRanks(boxes);
+        title.textContent = '移动部件 ' + (expandedBox + 1) + ' · 第 ' + ((ranks[expandedBox] || 0) + 1) + ' / ' + n + ' 层';
+      }
+    }
+    var btns = panel.querySelectorAll('.mv-btn');
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = !ok;
+  }
+
+  function moveDirFromKey(ev) {
+    var k = ev.key;
+    if (k === 'ArrowLeft') return 'left';
+    if (k === 'ArrowRight') return 'right';
+    if (k === 'ArrowUp') return ev.shiftKey ? 'up' : 'back';
+    if (k === 'ArrowDown') return ev.shiftKey ? 'down' : 'front';
+    if (k === 'PageUp') return 'up';
+    if (k === 'PageDown') return 'down';
+    return null;
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (!isOwner || !loaded) return;
+    if (lockMask && !lockMask.hidden) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var dir = moveDirFromKey(ev);
+    if (!dir) return;
+    ev.preventDefault();
+    moveSelected(dir, MOVE_STEP);
+  });
+
+  function bindMoveButtons() {
+    var panel = $('movePanel');
+    if (!panel) return;
+    var holdTimer = null, repeatTimer = null;
+    function stopHold() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+    }
+    function fire(btn) {
+      var dir = btn.getAttribute('data-move');
+      if (dir) moveSelected(dir, MOVE_STEP);
+    }
+    panel.addEventListener('pointerdown', function (ev) {
+      var btn = ev.target.closest ? ev.target.closest('.mv-btn') : null;
+      if (!btn || btn.disabled) return;
+      ev.preventDefault();
+      stopHold();
+      try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      fire(btn);
+      holdTimer = setTimeout(function () {
+        repeatTimer = setInterval(function () { fire(btn); }, 80);
+      }, 360);
+    });
+    panel.addEventListener('pointerup', stopHold);
+    panel.addEventListener('pointercancel', stopHold);
+    panel.addEventListener('lostpointercapture', stopHold);
+    panel.addEventListener('click', function (ev) {
+      var btn = ev.target.closest ? ev.target.closest('.mv-btn') : null;
+      if (!btn || btn.disabled) return;
+      if (ev.detail === 0) fire(btn); // 键盘 Enter / Space 触发按钮时移动一次
+    });
+  }
+  bindMoveButtons();
 
   function canvasPoint(ev) {
     var rect = viewCanvas.getBoundingClientRect();
@@ -541,15 +672,6 @@
       if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
     }
     return inside;
-  }
-  function hitHandle(pt) {
-    if (!previewInfo || !previewInfo.handles || !previewInfo.handles.length) return null;
-    for (var i = previewInfo.handles.length - 1; i >= 0; i--) {
-      var h = previewInfo.handles[i];
-      var dx = pt.x - h.x, dy = pt.y - h.y;
-      if (Math.sqrt(dx * dx + dy * dy) <= HANDLE_HIT_R) return h;
-    }
-    return null;
   }
   function hitBox(pt) {
     if (!previewInfo || !previewInfo.boxes) return null;
@@ -568,42 +690,26 @@
     if (ev.button != null && ev.button !== 0) return;
     if (!previewInfo || !previewInfo.sc) return;
     var pt = canvasPoint(ev);
+    var hit = hitBox(pt);
+    if (!hit) return;
     var view = { sc: previewInfo.sc, ox: previewInfo.ox, oy: previewInfo.oy };
-    var h = hitHandle(pt);
-    if (h) {
-      var box = curBoxes()[expandedBox];
-      if (!box) return;
-      var orig = normalizeBoxes([box])[0];
-      if (!orig) return;
-      dragState = {
-        mode: h.kind === 'top' ? 'top' : 'face',
-        face: h.kind === 'wx' ? FACE_MAP[viewRot].wx : (h.kind === 'wz' ? FACE_MAP[viewRot].wz : null),
-        boxIdx: expandedBox,
-        startX: pt.x, startY: pt.y,
-        orig: orig,
-        view: view,
-        moved: false
-      };
-    } else {
-      var hit = hitBox(pt);
-      if (!hit) return;
-      if (expandedBox !== hit.idx) {
-        expandedBox = hit.idx;
-        renderParts();
-        drawPreview();
-      }
-      var box2 = curBoxes()[expandedBox];
-      var orig2 = box2 ? normalizeBoxes([box2])[0] : null;
-      if (!orig2) return;
-      dragState = {
-        mode: 'move',
-        boxIdx: expandedBox,
-        startX: pt.x, startY: pt.y,
-        orig: orig2,
-        view: view,
-        moved: false
-      };
+    if (expandedBox !== hit.idx) {
+      expandedBox = hit.idx;
+      renderParts();
+      drawPreview();
+      updateMovePanel();
     }
+    var box = curBoxes()[hit.idx];
+    var orig = box ? normalizeBoxes([box])[0] : null;
+    if (!orig) return;
+    dragState = {
+      mode: 'move',
+      boxIdx: hit.idx,
+      startX: pt.x, startY: pt.y,
+      orig: orig,
+      view: view,
+      moved: false
+    };
     try { viewCanvas.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
     viewCanvas.style.cursor = 'grabbing';
     ev.preventDefault();
@@ -613,7 +719,7 @@
     if (!dragState) {
       if (isOwner && loaded && previewInfo) {
         var hp = canvasPoint(ev);
-        viewCanvas.style.cursor = hitHandle(hp) ? 'grab' : (hitBox(hp) ? 'move' : 'default');
+        viewCanvas.style.cursor = hitBox(hp) ? 'move' : 'default';
       }
       return;
     }
@@ -626,50 +732,27 @@
     var sc = dragState.view.sc;
     var vX = [sc * CY, sc * SP * SY];   // 世界 +X 在屏幕上的方向
     var vZ = [-sc * SY, sc * SP * CY];  // 世界 +Z 在屏幕上的方向
-    var vY = [0, -sc * CP];             // 世界 +Y 在屏幕上的方向（屏幕向上）
+    var det = vX[0] * vZ[1] - vZ[0] * vX[1];
+    if (!det) return;
     var boxes = curBoxes();
-    var b = boxes[dragState.boxIdx];
-    if (!b) return;
+    if (!boxes[dragState.boxIdx]) return;
     var o = dragState.orig;
-    var nx0 = o[0], nx1 = o[1], ny0 = o[2], ny1 = o[3], nz0 = o[4], nz1 = o[5];
-    var hint = '';
-    if (dragState.mode === 'top') {
-      var aY = (dx * vY[0] + dy * vY[1]) / (vY[0] * vY[0] + vY[1] * vY[1]);
-      ny1 = Math.max(o[2] + 0.02, Math.min(4, o[3] + aY));
-      hint = '顶面高度 Y 最大 → ' + fmtNum(ny1) + ' m';
-    } else if (dragState.mode === 'face') {
-      var f = dragState.face;
-      var v = f.axis === 0 ? vX : vZ;
-      var a = (dx * v[0] + dy * v[1]) / (v[0] * v[0] + v[1] * v[1]);
-      var delta = a * (f.side === 1 ? 1 : -1);
-      if (f.axis === 0) {
-        if (f.side === 1) nx1 = Math.max(o[0] + 0.02, Math.min(3, o[1] + delta));
-        else nx0 = Math.min(o[1] - 0.02, Math.max(-3, o[0] + delta));
-      } else {
-        if (f.side === 1) nz1 = Math.max(o[4] + 0.02, Math.min(3, o[5] + delta));
-        else nz0 = Math.min(o[5] - 0.02, Math.max(-3, o[4] + delta));
-      }
-      hint = '调整 ' + f.name + ' → ' + fmtNum(f.side === 1 ? (f.axis === 0 ? nx1 : nz1) : (f.axis === 0 ? nx0 : nz0)) + ' m';
-    } else if (dragState.mode === 'move') {
-      var det = vX[0] * vZ[1] - vZ[0] * vX[1];
-      if (!det) return;
-      var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
-      var wdz = (vX[0] * dy - dx * vX[1]) / det;
-      var sxz = o[1] - o[0], szz = o[5] - o[4];
-      var cx = Math.max(-3, Math.min(3 - sxz, o[0] + wdx));
-      var cz = Math.max(-3, Math.min(3 - szz, o[4] + wdz));
-      nx0 = cx; nx1 = cx + sxz;
-      nz0 = cz; nz1 = cz + szz;
-      hint = '移动部件 ' + (dragState.boxIdx + 1) + ' → X ' + fmtNum(nx0) + '～' + fmtNum(nx1) + ' · Z ' + fmtNum(nz0) + '～' + fmtNum(nz1);
-    }
-    boxes[dragState.boxIdx] = [
-      round3(nx0), round3(nx1), round3(ny0), round3(ny1), round3(nz0), round3(nz1),
+    var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
+    var wdz = (vX[0] * dy - dx * vX[1]) / det;
+    var sxz = o[1] - o[0], szz = o[5] - o[4];
+    var cx = Math.max(-3, Math.min(3 - sxz, o[0] + wdx));
+    var cz = Math.max(-3, Math.min(3 - szz, o[4] + wdz));
+    var nb = [
+      round3(cx), round3(cx + sxz), round3(o[2]), round3(o[3]), round3(cz), round3(cz + szz),
       /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'
     ];
+    if (o.length >= 8 && isFinite(Number(o[7]))) nb.push(Number(o[7]));
+    boxes[dragState.boxIdx] = nb;
     markDirty();
     renderParts();
     drawPreview(dragState.view);
-    if (stageHint) stageHint.textContent = hint;
+    updateMovePanel();
+    if (stageHint) stageHint.textContent = '正在水平移动部件 ' + (dragState.boxIdx + 1) + '（松手后自动居中；上下高度用方向键）';
     ev.preventDefault();
   });
 
@@ -743,40 +826,45 @@
     var ro = !isOwner;
     if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
     if (expandedBox < 0 && boxes.length) expandedBox = 0;
+    var ranks = boxes.length ? layerRanks(boxes) : [];
+    var total = boxes.length;
     var html = '';
-    for (var i = 0; i < boxes.length; i++) {
+    for (var i = 0; i < total; i++) {
       var b = boxes[i];
       var open = i === expandedBox;
       var n = normalizeBoxes([b])[0] || [0, 0, 0, 0, 0, 0, '#cccccc'];
       var hex = /^#[0-9a-fA-F]{6}$/.test(n[6]) ? n[6] : '#cccccc';
-      var fields = [
-        ['X 最小', 0, n[0]], ['X 最大', 1, n[1]],
-        ['Y 最小', 2, n[2]], ['Y 最大', 3, n[3]],
-        ['Z 最小', 4, n[4]], ['Z 最大', 5, n[5]]
-      ];
+      var layerNo = (ranks[i] || 0) + 1;
       html += '<div class="part' + (open ? ' open' : '') + '" data-box="' + i + '">' +
         '<button class="part-head" type="button" data-toggle="' + i + '">' +
           '<span class="swatch" style="background:' + hex + '"></span>' +
           '<span class="title">部件 ' + (i + 1) + '</span>' +
-          '<span class="sum">' + boxSummary(b) + '</span>' +
+          '<span class="layer-tag">层级 ' + layerNo + '/' + total + '</span>' +
+          '<span class="sum">' + (open ? '正在编辑' : '') + '</span>' +
           '<span class="chev">' + (open ? '▾' : '▸') + '</span>' +
         '</button>';
       if (open) {
-        html += '<div class="part-body"><div class="fields">';
-        for (var f = 0; f < fields.length; f++) {
-          html += '<label class="field"><span>' + fields[f][0] + '</span><input type="number" step="0.01" inputmode="decimal" data-idx="' + fields[f][1] + '" value="' + fmtNum(fields[f][2]) + '"' + (ro ? ' disabled' : '') + '></label>';
-        }
-        html += '</div><div class="part-row2">' +
-          '<label class="color-field">颜色 <input type="color" data-idx="6" value="' + hex + '"' + (ro ? ' disabled' : '') + '></label>' +
-          '<div class="part-btns">' +
-            '<button class="mini" type="button" data-act="dup" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>复制</button>' +
-            '<button class="mini danger" type="button" data-act="del" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>删除</button>' +
-          '</div></div></div>';
+        html += '<div class="part-body">' +
+          '<div class="part-row2">' +
+            '<label class="color-field">颜色 <input type="color" data-idx="6" value="' + hex + '"' + (ro ? ' disabled' : '') + '></label>' +
+            '<div class="part-btns">' +
+              '<button class="mini" type="button" data-act="layer-up" data-i="' + i + '"' + (ro || layerNo >= total ? ' disabled' : '') + '>↑ 上一层</button>' +
+              '<button class="mini" type="button" data-act="layer-down" data-i="' + i + '"' + (ro || layerNo <= 1 ? ' disabled' : '') + '>↓ 下一层</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="part-row2">' +
+            '<span class="hint-text">层级越大越靠上显示，也会同步到游戏里</span>' +
+            '<div class="part-btns">' +
+              '<button class="mini" type="button" data-act="dup" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>复制</button>' +
+              '<button class="mini danger" type="button" data-act="del" data-i="' + i + '"' + (ro ? ' disabled' : '') + '>删除</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
       }
       html += '</div>';
     }
     if (!boxes.length) {
-      html = '<div class="hint-text" style="padding:10px 2px;">' + (loaded ? '这件家具还没有部件，管理员可以点「＋ 添加部件」。' : '正在读取后台数据…') + '</div>';
+      html = '<div class="hint-text" style="padding:10px 2px;">' + (loaded ? '这件家具还没有部件，可以点「＋ 添加部件」。' : '正在读取数据…') + '</div>';
     }
     partsEl.innerHTML = html;
   }
@@ -822,15 +910,15 @@
           modeBadge.classList.remove('owner', 'local');
           modeBadge.title = '';
         } else if (ghVerified) {
-          modeBadge.textContent = '管理员 · 已同步';
+          modeBadge.textContent = 'GitHub 已连接';
           modeBadge.classList.add('owner');
           modeBadge.classList.remove('local');
-          modeBadge.title = '已记住 GitHub Token；点击可退出同步验证';
+          modeBadge.title = '已记住 GitHub Token；点击可清除本机 Token';
         } else {
-          modeBadge.textContent = '编辑模式 · 未验证';
+          modeBadge.textContent = '本地编辑中';
           modeBadge.classList.remove('owner');
           modeBadge.classList.add('local');
-          modeBadge.title = '点击验证 GitHub Token（保存前需要）';
+          modeBadge.title = '现在就可以直接编辑；只有保存到 GitHub 时需要粘贴一次 Token';
         }
       } else {
         modeBadge.textContent = isOwner ? '管理员 · 可编辑' : '只读 · 浏览中';
@@ -839,7 +927,7 @@
         modeBadge.title = isOwner ? '点击退出管理员编辑模式' : '';
       }
     }
-    if (roBanner) roBanner.hidden = canEdit;
+    if (roBanner) roBanner.hidden = IS_GITHUB ? true : canEdit;
     updateStageHint();
     renderAll();
     updateViewHint();
@@ -850,12 +938,14 @@
     renderParts();
     updateHead();
     drawPreview();
+    updateMovePanel();
   }
   function refreshCurrent() {
     renderTypeList();
     renderParts();
     updateHead();
     drawPreview();
+    updateMovePanel();
   }
 
   function markDirty() {
@@ -894,9 +984,10 @@
     var head = ev.target.closest ? ev.target.closest('[data-toggle]') : null;
     if (head) {
       var i = parseInt(head.getAttribute('data-toggle'), 10);
-      expandedBox = (expandedBox === i) ? -1 : i;
+      if (isFinite(i)) expandedBox = i;
       renderParts();
       drawPreview();
+      updateMovePanel();
       return;
     }
     var actBtn = ev.target.closest ? ev.target.closest('[data-act]') : null;
@@ -906,24 +997,41 @@
       var bi = parseInt(actBtn.getAttribute('data-i'), 10);
       var boxes = curBoxes();
       if (!boxes[bi]) return;
-      if (act === 'dup') {
+      if (act === 'layer-up' || act === 'layer-down') {
+        var dir = act === 'layer-up' ? 1 : -1;
+        if (shiftLayer(boxes, bi, dir)) {
+          markDirty();
+          renderParts();
+          drawPreview();
+          updateMovePanel();
+          toast('部件 ' + (bi + 1) + ' 已调整到第 ' + (layerRanks(boxes)[bi] + 1) + ' 层');
+        } else {
+          toast(dir > 0 ? '已经是最高层了' : '已经是最底层了');
+        }
+      } else if (act === 'dup') {
+        ensureLayers(boxes);
         var copy = clone(boxes[bi]);
+        copy[7] = boxes.length;
         boxes.splice(bi + 1, 0, copy);
+        normalizeLayers(boxes);
         expandedBox = bi + 1;
         markDirty();
         renderParts();
         drawPreview();
+        updateMovePanel();
         var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
         if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
         toast('已复制部件 ' + (bi + 1));
       } else if (act === 'del') {
         if (boxes.length <= 1) { toast('至少要保留 1 个部件'); return; }
         boxes.splice(bi, 1);
+        normalizeLayers(boxes);
         if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
         else if (expandedBox > bi) expandedBox--;
         markDirty();
         renderParts();
         drawPreview();
+        updateMovePanel();
         toast('已删除部件 ' + (bi + 1));
       }
     }
@@ -938,61 +1046,29 @@
     var bi = parseInt(part.getAttribute('data-box'), 10);
     var boxes = curBoxes();
     if (!boxes[bi]) return;
-    var idx = parseInt(t.getAttribute('data-idx'), 10);
-    if (idx === 6) {
+    if (parseInt(t.getAttribute('data-idx'), 10) === 6) {
       boxes[bi][6] = t.value;
       var sw = part.querySelector('.swatch');
       if (sw) sw.style.background = t.value;
       markDirty();
       drawPreview();
-      return;
     }
-    var v = parseFloat(t.value);
-    if (!isFinite(v)) return;
-    boxes[bi][idx] = v;
-    markDirty();
-    drawPreview();
-    var sumEl = part.querySelector('.sum');
-    if (sumEl) sumEl.textContent = boxSummary(boxes[bi]);
-  });
-  partsEl.addEventListener('change', function (ev) {
-    if (!isOwner) return;
-    var t = ev.target;
-    if (!t || t.tagName !== 'INPUT' || t.type === 'color') return;
-    var part = t.closest ? t.closest('.part') : null;
-    if (!part) return;
-    var bi = parseInt(part.getAttribute('data-box'), 10);
-    var boxes = curBoxes();
-    if (!boxes[bi]) return;
-    var b = boxes[bi];
-    var v = parseFloat(t.value);
-    if (!isFinite(v)) v = 0;
-    var idx = parseInt(t.getAttribute('data-idx'), 10);
-    if (isFinite(idx) && idx >= 0 && idx <= 5) b[idx] = v;
-    var x0 = Math.min(Number(b[0]), Number(b[1])), x1 = Math.max(Number(b[0]), Number(b[1]));
-    var y0 = Math.max(0, Math.min(Number(b[2]), Number(b[3]))), y1 = Math.max(0, Math.max(Number(b[2]), Number(b[3])));
-    var z0 = Math.min(Number(b[4]), Number(b[5])), z1 = Math.max(Number(b[4]), Number(b[5]));
-    function r(n) { return Math.round(n * 1000) / 1000; }
-    boxes[bi] = [r(Math.max(-3, Math.min(3, x0))), r(Math.max(-3, Math.min(3, x1))),
-                 r(Math.min(3, y0)), r(Math.min(4, y1)),
-                 r(Math.max(-3, Math.min(3, z0))), r(Math.max(-3, Math.min(3, z1))),
-                 /^#[0-9a-fA-F]{6}$/.test(b[6]) ? b[6] : '#cccccc'];
-    markDirty();
-    renderParts();
-    drawPreview();
   });
 
   addBoxBtn.addEventListener('click', function () {
     if (!isOwner) return;
     var boxes = curBoxes();
-    boxes.push([-0.2, 0.2, 0.05, 0.25, -0.2, 0.2, '#e9826d']);
+    ensureLayers(boxes);
+    boxes.push([-0.2, 0.2, 0.05, 0.25, -0.2, 0.2, '#e9826d', boxes.length]);
     expandedBox = boxes.length - 1;
+    normalizeLayers(boxes);
     markDirty();
     renderParts();
     drawPreview();
+    updateMovePanel();
     var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-    toast('已添加部件 ' + boxes.length + '，修改坐标即可');
+    toast('已添加部件 ' + boxes.length + '，可用方向键移动位置');
   });
 
   if (viewBar) viewBar.addEventListener('click', function (ev) {
@@ -1124,11 +1200,12 @@
   /* ================================================================== 管理员解锁 */
   function applyModeLabels() {
     if (!IS_GITHUB) return;
-    if (lockTitle) lockTitle.textContent = 'GitHub 管理员验证';
-    if (lockDesc) lockDesc.textContent = '编辑功能已直接开放；保存 / 还原 / 导入同步时需要验证你对仓库有写权限的 GitHub Token（Fine-grained token，仅限该仓库 Contents 读写）。验证成功后会记住在这个浏览器，以后打开可直接保存；公共电脑可点右上角「管理员 · 已同步」退出。';
+    if (lockTitle) lockTitle.textContent = '同步到 GitHub（首次需 Token）';
+    if (lockDesc) lockDesc.textContent = '编辑和拖动方块不需要任何验证。只有把修改保存到 GitHub 仓库时，才需要粘贴一次有写权限的 GitHub Token（Fine-grained，仅限该仓库 Contents 读写）。成功后本浏览器会记住，下次点保存直接提交；公共电脑可点右上角「GitHub 已连接」清除 Token。';
     pinInput.placeholder = 'GitHub Token';
     try { pinInput.removeAttribute('inputmode'); } catch (e) { /* 忽略 */ }
-    if (unlockBtn) unlockBtn.textContent = '管理员验证';
+    if (pinOk) pinOk.textContent = '确认并同步';
+    if (unlockBtn) unlockBtn.textContent = '管理员解锁';
     if (roBanner) roBanner.firstElementChild.textContent = '只读预览 · 只有管理员可以编辑';
   }
   function openLock() {
@@ -1158,7 +1235,7 @@
       pendingUnlock = null;
       lockMask.hidden = true;
       applyMode();
-      toast(IS_GITHUB ? '已通过 GitHub 验证，本机已记住 Token，可以保存同步了' : '已解锁管理员编辑模式');
+      toast(IS_GITHUB ? 'Token 验证成功，本机已记住，可随时保存同步' : '已解锁管理员编辑模式');
       if (nextAction) nextAction();
     }).catch(function (err) {
       if (IS_GITHUB) {
@@ -1178,10 +1255,7 @@
       pendingUnlock = null;
       saveToken();
       applyMode();
-      toast('已退出同步验证并清除本机 Token，仍可继续本地编辑；保存时需重新验证');
-    } else {
-      pendingUnlock = null;
-      openLock();
+      toast('已清除本机保存的 Token，仍可继续本地编辑；保存时需重新粘贴一次');
     }
   });
   pinOk.addEventListener('click', tryUnlock);

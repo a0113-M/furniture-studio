@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4eee2">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:,">
 <title>暖屋家具修复台</title>
 <style>
@@ -77,6 +80,25 @@
   }
   .view-chip.active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .view-hint { font-size: 10px; font-weight: 700; color: #9b8976; margin-left: 2px; }
+  .move-panel {
+    margin: 8px 12px 0; padding: 9px 10px; border-radius: 14px; border: 1.5px solid #eadbc5;
+    background: var(--paper-2); display: flex; flex-direction: column; gap: 8px;
+  }
+  .move-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .move-head strong { font-size: 12px; font-weight: 800; color: #4b392c; }
+  .move-head span { font-size: 10px; font-weight: 700; color: #94816c; }
+  .move-controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 34px); gap: 5px; }
+  .mv-btn {
+    height: 34px; border-radius: 10px; border: 1.5px solid #e4d5bf; background: #fffaf0; color: #5b4633;
+    font-size: 11px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .mv-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
+  .mv-btn:disabled { opacity: .38; pointer-events: none; }
+  .mv-mid { display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #a5937e; border-radius: 10px; background: #f8f1e5; }
+  .updown { display: flex; flex-direction: column; gap: 5px; }
+  .updown .mv-btn { height: 37px; padding: 0 13px; }
+  .key-hint { font-size: 10px; font-weight: 700; color: #94816c; line-height: 1.5; }
   .stage-tools { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
   .stage-btn {
     height: var(--btn-h); padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
@@ -147,6 +169,10 @@
   .part-head .swatch { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid #6a4938; flex: none; }
   .part-head .title { flex: none; }
   .part-head .sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 10px; color: #8e7c69; }
+  .part-head .layer-tag {
+    flex: none; padding: 2px 7px; border-radius: 999px; background: #f5ead8; color: #94662f;
+    font-size: 9.5px; font-weight: 800;
+  }
   .part-head .chev { flex: none; color: #a18c77; font-size: 11px; }
   .part-body { padding: 8px 10px 10px; border-top: 1px dashed #eadbc5; display: flex; flex-direction: column; gap: 8px; }
   .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 7px; }
@@ -157,7 +183,8 @@
   }
   .field input:focus { border-color: #5fa89f; box-shadow: 0 0 0 2px rgba(95,168,159,.18); }
   .field input:disabled, .color-field input:disabled { opacity: .7; }
-  .part-row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .part-row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .part-row2 + .part-row2 { margin-top: 6px; }
   .color-field { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; color: #8a7763; }
   .color-field input[type=color] { width: 38px; height: 30px; padding: 2px; border-radius: 8px; border: 1.5px solid #e4d5bf; background: #fffdf8; }
   .part-btns { display: flex; gap: 6px; }
@@ -218,7 +245,7 @@
     <span class="back-btn brand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12V9a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M4 12a1.5 1.5 0 0 1 3 0v2h10v-2a1.5 1.5 0 0 1 3 0v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zM6 18v2M18 18v2"/></svg></span>
     <div class="titles">
       <h1>暖屋家具修复台</h1>
-      <p>直接拖方块和橙点修家具，保存后所有玩家同步生效</p>
+      <p>点方块选中后用方向键移动、调层级，保存后所有玩家同步生效</p>
     </div>
     <span class="mode-badge" id="modeBadge">只读 · 浏览中</span>
   </header>
@@ -229,11 +256,11 @@
       <button class="stage-btn" id="rotBtn" type="button">旋转视角 90°</button>
       <button class="stage-btn" id="wireBtn" type="button">线稿检查</button>
     </div>
-    <div class="ro-banner" id="roBanner">
+    <div class="ro-banner" id="roBanner" hidden>
       <span>只读预览 · 只有管理员可以编辑</span>
       <button id="unlockBtn" type="button">管理员解锁</button>
     </div>
-    <div class="stage-hint" id="stageHint">点上方部件列表展开编辑；改完点「保存并投入游戏」</div>
+    <div class="stage-hint" id="stageHint">点方块选中；方向键 ←→ 左右 · ↑↓ 前后 · Shift+↑↓ 上下</div>
   </section>
 
   <section class="editor">
@@ -244,6 +271,30 @@
       <button class="view-chip" type="button" data-rot="2">3 左后</button>
       <button class="view-chip" type="button" data-rot="3">4 右后</button>
       <span class="view-hint" id="viewHint"></span>
+    </div>
+    <div class="move-panel" id="movePanel">
+      <div class="move-head">
+        <strong id="moveTitle">移动部件（加载中…）</strong>
+        <span>每次 5cm · 点按一次 / 按住连续移动</span>
+      </div>
+      <div class="move-controls">
+        <div class="dpad" aria-label="前后左右移动">
+          <span></span>
+          <button class="mv-btn" type="button" data-move="back" disabled>后 ↑</button>
+          <span></span>
+          <button class="mv-btn" type="button" data-move="left" disabled>左 ←</button>
+          <span class="mv-mid">移动</span>
+          <button class="mv-btn" type="button" data-move="right" disabled>右 →</button>
+          <span></span>
+          <button class="mv-btn" type="button" data-move="front" disabled>前 ↓</button>
+          <span></span>
+        </div>
+        <div class="updown">
+          <button class="mv-btn" type="button" data-move="up" disabled>↑ 升高</button>
+          <button class="mv-btn" type="button" data-move="down" disabled>↓ 降低</button>
+        </div>
+        <span class="key-hint">键盘：←→ 左右 · ↑↓ 前后<br>Shift+↑↓ 上下</span>
+      </div>
     </div>
     <div class="row-scroll" id="cats"></div>
     <div class="type-row" id="typeRow"></div>
@@ -262,7 +313,7 @@
     <div class="editor-actions" style="padding-top:3px;padding-bottom:8px;">
       <div class="left">
         <button class="btn" id="addBoxBtn" type="button" disabled>＋ 添加部件</button>
-        <span class="hint-text">可直接拖动预览里的方块 / 圆点，也可在下方改数值</span>
+        <span class="hint-text">点预览里的方块选中，用方向键移动；在下方部件列表里调层级 / 颜色</span>
       </div>
       <span class="dirty-tag" id="dirtyTag"></span>
     </div>
@@ -295,8 +346,16 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>
+/* 清理旧“星言”网站可能残留在浏览器里的 Service Worker，避免继续命中旧缓存 */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function (list) {
+    for (var i = 0; i < list.length; i++) { try { list[i].unregister(); } catch (e) { /* 忽略 */ } }
+  }).catch(function () { /* 忽略 */ });
+}
+</script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js"></script>
-<script src="app.js"></script>
+<script src="github-config.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
