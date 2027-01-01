@@ -26,6 +26,7 @@
     --btn-sm: 28px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
   html, body {
     width: 100%; height: 100%; margin: 0; padding: 0;
     background: #e9e3d8; color: var(--ink);
@@ -195,6 +196,18 @@
   }
   .field input:focus { border-color: #5fa89f; box-shadow: 0 0 0 2px rgba(95,168,159,.18); }
   .field input:disabled, .color-field input:disabled { opacity: .7; }
+  .shape-sel {
+    height: var(--btn-h); padding: 0 8px; border-radius: 10px; border: 1.5px solid #e2d3bd; background: var(--paper-2);
+    color: #5b4633; font-size: 11.5px; font-weight: 800;
+  }
+  .part-extra { display: flex; flex-direction: column; gap: 7px; }
+  .part-extra .shape-row { display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 700; color: #8a7763; }
+  .part-extra select {
+    height: 32px; padding: 0 8px; border-radius: 9px; border: 1.5px solid #e4d5bf; background: #fffdf8;
+    font-size: 11.5px; font-weight: 700; color: #4b392c; outline: none;
+  }
+  .part-body .fields { gap: 6px; }
+  .part-body .field input[type=number] { -moz-appearance: textfield; }
   .part-row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .part-row2 + .part-row2 { margin-top: 6px; }
   .color-field { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; color: #8a7763; }
@@ -238,6 +251,7 @@
     font-size: 16px; font-weight: 800; letter-spacing: 3px; outline: none; text-align: center;
   }
   .lock-card input:focus { border-color: var(--accent); }
+  .lock-card input[type=text] { letter-spacing: 0; font-size: 14px; font-weight: 700; }
   .lock-actions { display: flex; gap: 8px; margin-top: 12px; }
   .lock-actions .btn { flex: 1; height: 40px; font-size: 12.5px; }
   .lock-err { min-height: 16px; margin-top: 8px; font-size: 11px; font-weight: 700; color: #b5452e; text-align: center; }
@@ -333,7 +347,15 @@
     <div class="editor-actions" style="padding-top:3px;padding-bottom:8px;">
       <div class="left">
         <button class="btn" id="addBoxBtn" type="button" disabled>＋ 添加部件</button>
-        <span class="hint-text">点方块选中后用方向键移动；层级在上方调整，颜色 / 复制 / 删除在下方</span>
+        <select class="shape-sel" id="newShapeSel" hidden title="新加部件的形状">
+          <option value="0">方块</option>
+          <option value="1">圆柱</option>
+          <option value="2">球体</option>
+        </select>
+        <button class="btn primary" id="newFurniBtn" type="button" disabled>＋ 新建自定义家具</button>
+        <span class="hint-text" id="editHint">点方块选中后用方向键移动；层级在上方调整，颜色 / 复制 / 删除在下方</span>
+        <button class="btn" id="renameFurniBtn" type="button" hidden>重命名</button>
+        <button class="btn danger" id="delFurniBtn" type="button" hidden>删除这件家具</button>
       </div>
       <span class="dirty-tag" id="dirtyTag"></span>
     </div>
@@ -350,6 +372,19 @@
       </div>
     </div>
   </section>
+</div>
+
+<div class="lock-mask" id="newFurniMask" hidden>
+  <div class="lock-card">
+    <h2 id="newFurniTitle">新建自定义家具</h2>
+    <p id="newFurniDesc">用方块、圆柱、球体拼出一个新家具；保存后会出现在游戏房间的「自定义」分类里。</p>
+    <input id="newFurniName" type="text" maxlength="20" placeholder="家具名称，例如：奶油小圆桌" autocomplete="off">
+    <div class="lock-actions">
+      <button class="btn" id="newFurniCancel" type="button">取消</button>
+      <button class="btn primary" id="newFurniOk" type="button">创建</button>
+    </div>
+    <div class="lock-err" id="newFurniErr"></div>
+  </div>
 </div>
 
 <div class="lock-mask" id="lockMask" hidden>
@@ -375,7 +410,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="github-config.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

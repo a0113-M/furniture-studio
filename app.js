@@ -116,6 +116,12 @@
     }
     return clean;
   }
+  function normalizePayload(data) {
+    return {
+      repairs: normalizeRepairsMap(data),
+      custom: normalizeCustomMap(data && data.custom)
+    };
+  }
   function verifyGitHubToken(token) {
     if (!GH) return Promise.reject(new Error('未配置 GitHub 仓库'));
     return ghFetch(ghApiPath(''), { token: token }).then(function (repo) {
@@ -130,20 +136,20 @@
       if (!res.ok) throw new Error('raw ' + res.status);
       return res.json();
     }).then(function (data) {
-      return normalizeRepairsMap(data);
+      return normalizePayload(data);
     }).catch(function () {
       return ghFetch(ghContentsPath() + '?ref=' + encodeURIComponent(GH.branch), { token: token || '' }).then(function (file) {
         if (file && file.content) {
-          return normalizeRepairsMap(JSON.parse(b64DecodeUtf8(file.content) || '{}'));
+          return normalizePayload(JSON.parse(b64DecodeUtf8(file.content) || '{}'));
         }
         if (file && file.download_url) {
-          return fetch(file.download_url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(normalizeRepairsMap);
+          return fetch(file.download_url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(normalizePayload);
         }
-        return {};
-      }).catch(function () { return {}; });
+        return { repairs: {}, custom: {} };
+      }).catch(function () { return { repairs: {}, custom: {} }; });
     });
   }
-  function saveRepairsGitHub(nextRepairs, message, token) {
+  function saveRepairsGitHub(nextRepairs, message, token, nextCustom) {
     return ghFetch(ghContentsPath() + '?ref=' + encodeURIComponent(GH.branch), { token: token }).then(function (file) {
       return file && file.sha ? file.sha : null;
     }, function (err) {
@@ -156,38 +162,44 @@
         var ser = serializeRepairItem(nextRepairs[t]);
         if (ser) clean[t] = ser;
       }
-      var payload = { version: 1, updatedAt: new Date().toISOString(), repairs: clean };
+      var cleanCustom = serializeCustomMap(nextCustom !== undefined ? nextCustom : CUSTOM);
+      var payload = { version: 1, updatedAt: new Date().toISOString(), repairs: clean, custom: cleanCustom };
       var body = {
         message: message || 'Update furniture repairs',
         content: b64EncodeUtf8(JSON.stringify(payload, null, 2)),
         branch: GH.branch
       };
       if (sha) body.sha = sha;
-      return ghFetch(ghContentsPath(), { method: 'PUT', token: token, body: body }).then(function () { return clean; });
+      return ghFetch(ghContentsPath(), { method: 'PUT', token: token, body: body }).then(function () {
+        return { repairs: clean, custom: cleanCustom };
+      });
     });
   }
-  function backendSaveAll(next, message) {
-    if (IS_GITHUB) return saveRepairsGitHub(next, message || 'Update furniture repairs', TOKEN).then(function (clean) { return { repairs: clean }; });
-    return apiFetch('/api/repairs', { method: 'PUT', body: { repairs: next } });
+  function backendSaveAll(next, message, nextCustom) {
+    var customPayload = serializeCustomMap(nextCustom !== undefined ? nextCustom : CUSTOM);
+    if (IS_GITHUB) return saveRepairsGitHub(next, message || 'Update furniture repairs', TOKEN, customPayload);
+    return apiFetch('/api/repairs', { method: 'PUT', body: { repairs: next, custom: customPayload } });
   }
   function backendResetType(type) {
     if (IS_GITHUB) {
       var next = clone(REPAIRS);
       delete next[type];
-      return saveRepairsGitHub(next, 'Reset ' + type + ' to official model', TOKEN).then(function (clean) { return { repairs: clean }; });
+      return saveRepairsGitHub(next, 'Reset ' + type + ' to official model', TOKEN, CUSTOM);
     }
     return apiFetch('/api/repairs/' + encodeURIComponent(type), { method: 'DELETE' });
   }
   function backendFetchRepairs() {
-    if (IS_GITHUB) return Promise.resolve({ repairs: REPAIRS });
+    if (IS_GITHUB) return Promise.resolve({ repairs: REPAIRS, custom: CUSTOM });
     return apiFetch('/api/repairs');
   }
 
   /* ================================================================== 数据 */
   var ORDER = [];
   var CATS = [];
+  var BASE_CATS = [];
   var BASE_TYPES = {};
   var REPAIRS = {};
+  var CUSTOM = {};
   var working = {};
   var dirty = {};
   var loaded = false;
@@ -211,13 +223,53 @@
         r(cl(Math.min(z0, z1), -10, 10)), r(cl(Math.max(z0, z1), -10, 10)), color
       ];
       // 第 8 位是可选的「层级」：数字越大画得越靠上层；没有则沿用按高度自动排序
+      var layer = null;
       if (b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]))) {
-        row.push(Math.max(0, Math.min(599, Math.round(Number(b[7])))));
+        layer = Math.max(0, Math.min(599, Math.round(Number(b[7]))));
       }
+      // 第 9 位是可选的形状：0 方块（默认）、1 圆柱、2 球
+      var shape = 0;
+      if (b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) {
+        var sv = Math.round(Number(b[8]));
+        if (sv >= 1 && sv <= 2) shape = sv;
+      }
+      if (layer !== null || shape) row.push(layer === null ? 0 : layer);
+      if (shape) row.push(shape);
       out.push(row);
       if (out.length >= 600) break;
     }
     return out;
+  }
+  function shapeOf(b) {
+    return (Array.isArray(b) && b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
+  }
+  function buildBoxRow(o, x0, x1, y0, y1, z0, z1) {
+    function r(v) { return Math.round(v * 1000) / 1000; }
+    var row = [r(x0), r(x1), r(y0), r(y1), r(z0), r(z1), /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'];
+    if (o.length >= 8 && o[7] !== null && o[7] !== '' && isFinite(Number(o[7]))) row.push(o[7]);
+    var sh = shapeOf(o);
+    if (sh) { if (row.length < 8) row.push(0); row.push(sh); }
+    return row;
+  }
+  function normalizeCustomMap(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    var n = 0;
+    for (var id in raw) {
+      if (!raw.hasOwnProperty(id)) continue;
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id)) continue;
+      var item = raw[id];
+      if (!item || typeof item !== 'object') continue;
+      var name = String(item.name || '').trim().slice(0, 20) || '自定义家具';
+      var parts = normalizeBoxes(item.parts || item.boxes);
+      if (!parts.length) continue;
+      out[id] = { name: name, parts: parts };
+      if (++n >= 80) break;
+    }
+    return out;
+  }
+  function serializeCustomMap(raw) {
+    return normalizeCustomMap(raw);
   }
   /* 每个家具类型支持 4 个视角（对应家具在游戏里的 4 个旋转方向）各自保存一套方块。
    * 兼容旧格式：只有 boxes 时，4 个视角都使用同一套 boxes。 */
@@ -253,7 +305,21 @@
       views: [normalizeBoxes(norm.views[0]), normalizeBoxes(norm.views[1]), normalizeBoxes(norm.views[2]), normalizeBoxes(norm.views[3])]
     };
   }
+  function customTypeIds() {
+    var ids = [];
+    for (var id in CUSTOM) if (CUSTOM.hasOwnProperty(id)) ids.push(id);
+    return ids;
+  }
+  function rebuildCatalog() {
+    CATS = BASE_CATS.slice();
+    var ids = customTypeIds();
+    if (ids.length) CATS.push({ id: 'custom', name: '自定义', types: ids });
+  }
   function mergedType(t) {
+    if (CUSTOM[t]) {
+      var parts = normalizeBoxes(CUSTOM[t].parts);
+      return { name: CUSTOM[t].name || '自定义家具', w: 0, d: 0, custom: true, views: [parts, parts, parts, parts], boxes: parts, repaired: true };
+    }
     var src = BASE_TYPES[t];
     if (!src) return null;
     var norm = REPAIRS[t] ? normalizeRepairItem(REPAIRS[t]) : null;
@@ -270,6 +336,11 @@
       var t = ORDER[i];
       var m = mergedType(t);
       if (m) out[t] = m;
+    }
+    var ids = customTypeIds();
+    for (var j = 0; j < ids.length; j++) {
+      var cm = mergedType(ids[j]);
+      if (cm) out[ids[j]] = cm;
     }
     return out;
   }
@@ -315,6 +386,19 @@
   var lockErr = $('lockErr');
   var toastEl = $('toast');
   var toastTimer = null;
+  var newShapeSel = $('newShapeSel');
+  var newFurniBtn = $('newFurniBtn');
+  var renameFurniBtn = $('renameFurniBtn');
+  var delFurniBtn = $('delFurniBtn');
+  var editHint = $('editHint');
+  var newFurniMask = $('newFurniMask');
+  var newFurniTitle = $('newFurniTitle');
+  var newFurniDesc = $('newFurniDesc');
+  var newFurniName = $('newFurniName');
+  var newFurniCancel = $('newFurniCancel');
+  var newFurniOk = $('newFurniOk');
+  var newFurniErr = $('newFurniErr');
+  var furniModalMode = 'create';
 
   function toast(msg) {
     toastEl.textContent = msg;
@@ -359,10 +443,12 @@
       var cs = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       for (var c = 0; c < 4; c++) { var q = rotXZ(cs[c][0], cs[c][1], rot); xs.push(q[0]); zs.push(q[1]); }
       var hasLayer = b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]));
+      var shapeVal = (b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
       out.push({
         x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: y0, y1: y1,
         z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), color: /^#[0-9a-fA-F]{6}$/.test(b[6]) ? b[6] : '#cccccc',
         layer: hasLayer ? Math.round(Number(b[7])) : NaN,
+        shape: shapeVal === 1 || shapeVal === 2 ? shapeVal : 0,
         idx: i
       });
     }
@@ -458,6 +544,76 @@
       else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
       c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
     }
+    function projEllipse(cx, y, cz, rx, ry, rz) {
+      var C = proj(cx, y, cz);
+      var px = proj(cx + rx, y, cz), py = proj(cx, y + ry, cz), pz = proj(cx, y, cz + rz);
+      var vx = [px[0] - C[0], px[1] - C[1]], vy = [py[0] - C[0], py[1] - C[1]], vz = [pz[0] - C[0], pz[1] - C[1]];
+      var a = vx[0] * vx[0] + vy[0] * vy[0] + vz[0] * vz[0];
+      var b = vx[0] * vx[1] + vy[0] * vy[1] + vz[0] * vz[1];
+      var c = vx[1] * vx[1] + vy[1] * vy[1] + vz[1] * vz[1];
+      var tr = a + c, diff = a - c, disc = Math.sqrt(diff * diff + 4 * b * b);
+      return {
+        x: C[0], y: C[1],
+        r1: Math.sqrt(Math.max(0.0001, (tr + disc) / 2)),
+        r2: Math.sqrt(Math.max(0.0001, (tr - disc) / 2)),
+        ang: 0.5 * Math.atan2(2 * b, diff)
+      };
+    }
+    function ellipsePt(e, t) {
+      var co = Math.cos(e.ang), si = Math.sin(e.ang);
+      var lx = e.r1 * Math.cos(t), ly = e.r2 * Math.sin(t);
+      return [e.x + lx * co - ly * si, e.y + lx * si + ly * co];
+    }
+    function convexHull(pts) {
+      pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      function cross(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+      var lo = [], up = [];
+      for (var i1 = 0; i1 < pts.length; i1++) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], pts[i1]) <= 0) lo.pop(); lo.push(pts[i1]); }
+      for (var i2 = pts.length - 1; i2 >= 0; i2--) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], pts[i2]) <= 0) up.pop(); up.push(pts[i2]); }
+      lo.pop(); up.pop();
+      return lo.concat(up);
+    }
+    function pathEllipse(e) {
+      c2.beginPath();
+      c2.ellipse(e.x, e.y, Math.max(0.01, e.r1), Math.max(0.01, e.r2), e.ang, 0, TAU);
+    }
+    function drawCylinder2(bx, lw, stroke) {
+      var cx = (bx.x0 + bx.x1) / 2, cz = (bx.z0 + bx.z1) / 2;
+      var rx = (bx.x1 - bx.x0) / 2, rz = (bx.z1 - bx.z0) / 2;
+      var top = projEllipse(cx, bx.y1, cz, rx, 0, rz);
+      var bot = projEllipse(cx, bx.y0, cz, rx, 0, rz);
+      var pts = [];
+      for (var k = 0; k < 28; k++) { var t = k / 28 * TAU; pts.push(ellipsePt(top, t)); pts.push(ellipsePt(bot, t)); }
+      var hull = convexHull(pts);
+      c2.beginPath();
+      c2.moveTo(hull[0][0], hull[0][1]);
+      for (var h = 1; h < hull.length; h++) c2.lineTo(hull[h][0], hull[h][1]);
+      c2.closePath();
+      if (!wire) { c2.fillStyle = shadeHex(bx.color, 0.84); c2.fill(); }
+      else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
+      c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
+      pathEllipse(top);
+      if (!wire) { c2.fillStyle = shadeHex(bx.color, 1.08); c2.fill(); }
+      else { c2.fillStyle = 'rgba(255,252,246,.08)'; c2.fill(); }
+      c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.stroke();
+    }
+    function drawSphere2(bx, lw, stroke) {
+      var cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2, cz = (bx.z0 + bx.z1) / 2;
+      var rx = (bx.x1 - bx.x0) / 2, ry = (bx.y1 - bx.y0) / 2, rz = (bx.z1 - bx.z0) / 2;
+      var e = projEllipse(cx, cy, cz, rx, ry, rz);
+      pathEllipse(e);
+      if (!wire) { c2.fillStyle = shadeHex(bx.color, 1.02); c2.fill(); }
+      else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
+      c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
+      if (!wire) {
+        c2.save();
+        pathEllipse(e); c2.clip();
+        pathEllipse({ x: e.x - e.r1 * 0.28, y: e.y - e.r2 * 0.30, r1: Math.max(1, e.r1 * 0.32), r2: Math.max(1, e.r2 * 0.24), ang: e.ang });
+        c2.fillStyle = 'rgba(255,255,255,.32)'; c2.fill();
+        c2.restore();
+        pathEllipse(e); c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.stroke();
+      }
+    }
     for (var bi = 0; bi < boxes.length; bi++) {
       var bx = boxes[bi];
       var isHi = hi === bx.idx;
@@ -469,9 +625,13 @@
         z: projPoly([[bx.x0, bx.y0, bx.z1], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]]),
         top: projPoly([[bx.x0, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]])
       };
-      drawPoly2(bx.polys.x, xc, lw, stroke);
-      drawPoly2(bx.polys.z, zc, lw, stroke);
-      drawPoly2(bx.polys.top, top, lw, stroke);
+      if (bx.shape === 1) drawCylinder2(bx, lw, stroke);
+      else if (bx.shape === 2) drawSphere2(bx, lw, stroke);
+      else {
+        drawPoly2(bx.polys.x, xc, lw, stroke);
+        drawPoly2(bx.polys.z, zc, lw, stroke);
+        drawPoly2(bx.polys.top, top, lw, stroke);
+      }
     }
 
     return { boxes: boxes, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
@@ -502,7 +662,8 @@
   function updateViewHint() {
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
-      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + ' · 4 个角度分别保存';
+      var isCustomNow = !!(working[curType] && working[curType].custom);
+      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存');
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -639,9 +800,7 @@
     if (dir === 'up') { var du = Math.min(4 - y1, step); y0 += du; y1 += du; }
     else if (dir === 'down') { var dd = Math.max(-y0, -step); y0 += dd; y1 += dd; }
     else if (!locDelta[0] && !locDelta[1]) return;
-    var nb = [round3(x0), round3(x1), round3(y0), round3(y1), round3(z0), round3(z1), /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'];
-    if (b.length >= 8 && isFinite(Number(b[7]))) nb.push(Number(b[7]));
-    boxes[expandedBox] = nb;
+    boxes[expandedBox] = buildBoxRow(o, x0, x1, y0, y1, z0, z1);
     markDirty();
     renderParts();
     drawPreview();
@@ -662,8 +821,10 @@
     var ranks = n ? layerRanks(boxes) : [];
     var curRank = ok ? ranks[expandedBox] : -1;
     if (title) {
+      var isCustomMove = !!(working[curType] && working[curType].custom);
       if (!loaded) title.textContent = '移动部件（加载中…）';
       else if (!n) title.textContent = '移动部件（这件家具还没有部件）';
+      else if (isCustomMove) title.textContent = '移动部件 ' + (expandedBox + 1) + ' · 自定义家具（各角度通用）';
       else title.textContent = '移动部件 ' + (expandedBox + 1) + ' · 视角 ' + VIEW_NAMES[viewRot] + '（独立保存）';
     }
     if (layerEl) layerEl.textContent = n ? ('层级 ' + (curRank + 1) + ' / ' + n) : '层级 -';
@@ -831,12 +992,7 @@
     var sxz = o[1] - o[0], szz = o[5] - o[4];
     var cx = Math.max(-3, Math.min(3 - sxz, o[0] + locDrag[0]));
     var cz = Math.max(-3, Math.min(3 - szz, o[4] + locDrag[1]));
-    var nb = [
-      round3(cx), round3(cx + sxz), round3(o[2]), round3(o[3]), round3(cz), round3(cz + szz),
-      /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'
-    ];
-    if (o.length >= 8 && isFinite(Number(o[7]))) nb.push(Number(o[7]));
-    boxes[dragState.boxIdx] = nb;
+    boxes[dragState.boxIdx] = buildBoxRow(o, cx, cx + sxz, o[2], o[3], cz, cz + szz);
     markDirty();
     renderParts();
     drawPreview(dragState.view);
@@ -910,9 +1066,11 @@
     drawThumbs();
   }
 
+  var SHAPE_NAMES = ['方块', '圆柱', '球体'];
   function renderParts() {
     var boxes = curBoxes();
     var ro = !isOwner;
+    var isCustom = !!(working[curType] && working[curType].custom);
     if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
     if (expandedBox < 0 && boxes.length) expandedBox = 0;
     var ranks = boxes.length ? layerRanks(boxes) : [];
@@ -924,16 +1082,37 @@
       var n = normalizeBoxes([b])[0] || [0, 0, 0, 0, 0, 0, '#cccccc'];
       var hex = /^#[0-9a-fA-F]{6}$/.test(n[6]) ? n[6] : '#cccccc';
       var layerNo = (ranks[i] || 0) + 1;
+      var sh = shapeOf(b);
+      var closedLabel = isCustom ? SHAPE_NAMES[sh] : '';
       html += '<div class="part' + (open ? ' open' : '') + '" data-box="' + i + '">' +
         '<button class="part-head" type="button" data-toggle="' + i + '">' +
           '<span class="swatch" style="background:' + hex + '"></span>' +
           '<span class="title">部件 ' + (i + 1) + '</span>' +
           '<span class="layer-tag">层级 ' + layerNo + '/' + total + '</span>' +
-          '<span class="sum">' + (open ? '正在编辑' : '') + '</span>' +
+          '<span class="sum">' + (open ? '正在编辑' : closedLabel) + '</span>' +
           '<span class="chev">' + (open ? '▾' : '▸') + '</span>' +
         '</button>';
       if (open) {
+        var extra = '';
+        if (isCustom) {
+          var wv = Math.max(0.02, n[1] - n[0]);
+          var hv = Math.max(0.02, n[3] - n[2]);
+          var dv = Math.max(0.02, n[5] - n[4]);
+          extra = '<div class="part-extra">' +
+            '<div class="shape-row"><span>形状</span><select data-idx="8"' + (ro ? ' disabled' : '') + '>' +
+              '<option value="0"' + (sh === 0 ? ' selected' : '') + '>方块</option>' +
+              '<option value="1"' + (sh === 1 ? ' selected' : '') + '>圆柱</option>' +
+              '<option value="2"' + (sh === 2 ? ' selected' : '') + '>球体</option>' +
+            '</select></div>' +
+            '<div class="fields">' +
+              '<label class="field"><span>宽（左右）</span><input type="number" step="0.05" min="0.02" max="3" inputmode="decimal" data-size="w" value="' + fmtNum(wv) + '"' + (ro ? ' disabled' : '') + '></label>' +
+              '<label class="field"><span>高（上下）</span><input type="number" step="0.05" min="0.02" max="4" inputmode="decimal" data-size="h" value="' + fmtNum(hv) + '"' + (ro ? ' disabled' : '') + '></label>' +
+              '<label class="field"><span>深（前后）</span><input type="number" step="0.05" min="0.02" max="3" inputmode="decimal" data-size="d" value="' + fmtNum(dv) + '"' + (ro ? ' disabled' : '') + '></label>' +
+            '</div>' +
+          '</div>';
+        }
         html += '<div class="part-body">' +
+          extra +
           '<div class="part-row2">' +
             '<label class="color-field">颜色 <input type="color" data-idx="6" value="' + hex + '"' + (ro ? ' disabled' : '') + '></label>' +
             '<div class="part-btns">' +
@@ -960,24 +1139,42 @@
     if (!loaded) {
       saveBtn.disabled = true; resetBtn.disabled = true; addBoxBtn.disabled = true;
       exportBtn.disabled = true; importFile.disabled = true; importLabel.classList.add('disabled');
+      if (newFurniBtn) newFurniBtn.disabled = true;
       dirtyTag.textContent = '';
       return;
     }
     var d = working[curType];
     if (!d) return;
+    var isCustom = !!d.custom;
     modelName.textContent = d.name;
-    var hasRepair = !!REPAIRS[curType];
+    var hasRepair = !isCustom && !!REPAIRS[curType];
     var isDirty = !!dirty[curType];
-    modelTag.textContent = isDirty ? '未保存修改' : (hasRepair ? '已修复 · 已投入游戏' : '官方模型');
-    modelTag.className = 'tag' + ((hasRepair && !isDirty) ? ' ok' : '');
-    var allBoxes = d.views ? d.views[0].concat(d.views[1], d.views[2], d.views[3]) : d.boxes;
-    modelMeta.textContent = modelExtentText(allBoxes) + ' · 当前角度 ' + curBoxes().length + ' 个部件';
+    if (isCustom) {
+      modelTag.textContent = isDirty ? '未保存修改' : '自定义家具';
+      modelTag.className = 'tag' + (isDirty ? '' : ' ok');
+    } else {
+      modelTag.textContent = isDirty ? '未保存修改' : (hasRepair ? '已修复 · 已投入游戏' : '官方模型');
+      modelTag.className = 'tag' + ((hasRepair && !isDirty) ? ' ok' : '');
+    }
+    if (isCustom) {
+      modelMeta.textContent = modelExtentText(curBoxes()) + ' · 自定义家具 · ' + curBoxes().length + ' 个部件';
+    } else {
+      var allBoxes = d.views ? d.views[0].concat(d.views[1], d.views[2], d.views[3]) : d.boxes;
+      modelMeta.textContent = modelExtentText(allBoxes) + ' · 当前角度 ' + curBoxes().length + ' 个部件';
+    }
     var dc = dirtyCount();
-    dirtyTag.textContent = dc ? ('有 ' + dc + ' 件家具的修复还没保存') : (hasRepair ? '当前家具已修复并同步' : '');
+    dirtyTag.textContent = dc ? ('有 ' + dc + ' 件家具 / 自定义家具还没保存') : (isCustom ? '自定义家具已同步到游戏' : (hasRepair ? '当前家具已修复并同步' : ''));
     saveBtn.disabled = !isOwner || dc === 0;
-    resetBtn.disabled = !isOwner || (!hasRepair && !isDirty);
+    resetBtn.disabled = !isOwner || isCustom || (!hasRepair && !isDirty);
     addBoxBtn.disabled = !isOwner;
-    exportBtn.disabled = !isOwner || Object.keys(REPAIRS).length === 0;
+    if (newFurniBtn) newFurniBtn.disabled = !isOwner;
+    if (newShapeSel) { newShapeSel.hidden = !isCustom; newShapeSel.disabled = !isOwner; }
+    if (renameFurniBtn) { renameFurniBtn.hidden = !isCustom; renameFurniBtn.disabled = !isOwner; }
+    if (delFurniBtn) { delFurniBtn.hidden = !isCustom; delFurniBtn.disabled = !isOwner; }
+    if (editHint) editHint.textContent = isCustom
+      ? '添加方块 / 圆柱 / 球体拼造型；宽 / 高 / 深在下方调整，保存后游戏里的「自定义」分类就能用'
+      : '点方块选中后用方向键移动；层级在上方调整，颜色 / 复制 / 删除在下方';
+    exportBtn.disabled = !isOwner || (Object.keys(REPAIRS).length === 0 && Object.keys(CUSTOM).length === 0);
     importFile.disabled = !isOwner;
     importLabel.classList.toggle('disabled', !isOwner);
     rotBtn.disabled = false;
@@ -1022,6 +1219,7 @@
     updateHead();
     drawPreview();
     updateMovePanel();
+    updateViewHint();
   }
   function refreshCurrent() {
     renderTypeList();
@@ -1111,6 +1309,40 @@
     }
   });
 
+  function resizePartAt(bi, dim, val) {
+    var boxes = curBoxes();
+    var b = boxes[bi];
+    if (!b) return;
+    var o = normalizeBoxes([b])[0];
+    if (!o || !isFinite(val)) return;
+    var w = Math.max(0.02, Math.min(3, o[1] - o[0]));
+    var h = Math.max(0.02, Math.min(4, o[3] - o[2]));
+    var d = Math.max(0.02, Math.min(3, o[5] - o[4]));
+    if (dim === 'w') w = Math.max(0.02, Math.min(3, val));
+    else if (dim === 'h') h = Math.max(0.02, Math.min(4, val));
+    else if (dim === 'd') d = Math.max(0.02, Math.min(3, val));
+    var cx = Math.max(-3 + w / 2, Math.min(3 - w / 2, (o[0] + o[1]) / 2));
+    var cz = Math.max(-3 + d / 2, Math.min(3 - d / 2, (o[4] + o[5]) / 2));
+    var y0 = Math.max(0, Math.min(4 - h, o[2]));
+    boxes[bi] = buildBoxRow(o, cx - w / 2, cx + w / 2, y0, y0 + h, cz - d / 2, cz + d / 2);
+    markDirty();
+    renderParts();
+    drawPreview();
+    updateMovePanel();
+  }
+  function setPartShapeAt(bi, shape) {
+    var boxes = curBoxes();
+    var b = boxes[bi];
+    if (!b) return;
+    var o = normalizeBoxes([b])[0];
+    if (!o) return;
+    o[8] = (shape === 1 || shape === 2) ? shape : 0;
+    boxes[bi] = buildBoxRow(o, o[0], o[1], o[2], o[3], o[4], o[5]);
+    markDirty();
+    renderParts();
+    drawPreview();
+  }
+
   partsEl.addEventListener('input', function (ev) {
     if (!isOwner) return;
     var t = ev.target;
@@ -1128,12 +1360,35 @@
       drawPreview();
     }
   });
+  partsEl.addEventListener('change', function (ev) {
+    if (!isOwner) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var part = t.closest('.part');
+    if (!part) return;
+    var bi = parseInt(part.getAttribute('data-box'), 10);
+    if (t.getAttribute('data-idx') === '8') {
+      setPartShapeAt(bi, parseInt(t.value, 10) || 0);
+      return;
+    }
+    var ds = t.getAttribute('data-size');
+    if (ds) resizePartAt(bi, ds, parseFloat(t.value));
+  });
 
   addBoxBtn.addEventListener('click', function () {
     if (!isOwner) return;
     var boxes = curBoxes();
+    var isCustom = !!(working[curType] && working[curType].custom);
+    var shape = (isCustom && newShapeSel && !newShapeSel.hidden) ? (parseInt(newShapeSel.value, 10) || 0) : 0;
     ensureLayers(boxes);
-    boxes.push([-0.2, 0.2, 0.05, 0.25, -0.2, 0.2, '#e9826d', boxes.length]);
+    var layer = boxes.length;
+    var palette = ['#e9826d', '#d9a474', '#7ab8b0', '#f3b55c', '#c98f6b', '#f6e5c9'];
+    var col = palette[layer % palette.length];
+    var row;
+    if (shape === 1) row = [-0.2, 0.2, 0.05, 0.45, -0.2, 0.2, col, layer, 1];
+    else if (shape === 2) row = [-0.2, 0.2, 0.05, 0.45, -0.2, 0.2, col, layer, 2];
+    else row = [-0.2, 0.2, 0.05, 0.3, -0.2, 0.2, col, layer];
+    boxes.push(row);
     expandedBox = boxes.length - 1;
     normalizeLayers(boxes);
     markDirty();
@@ -1142,8 +1397,89 @@
     updateMovePanel();
     var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-    toast('已添加部件 ' + boxes.length + '，可用方向键移动位置');
+    toast('已添加' + (isCustom ? SHAPE_NAMES[shape] : '方块') + '部件 ' + boxes.length + '，可用方向键移动');
   });
+
+  /* ================================================================== 新建 / 重命名 / 删除自定义家具 */
+  function openFurniModal(mode, currentName) {
+    furniModalMode = mode;
+    if (newFurniErr) newFurniErr.textContent = '';
+    if (mode === 'create') {
+      if (newFurniTitle) newFurniTitle.textContent = '新建自定义家具';
+      if (newFurniDesc) newFurniDesc.textContent = '给新家具起个名字，创建后用方块 / 圆柱 / 球体拼出造型；保存后游戏房间的「自定义」分类里就能摆放。';
+      if (newFurniName) { newFurniName.value = ''; newFurniName.placeholder = '家具名称，例如：奶油小圆桌'; }
+      if (newFurniOk) newFurniOk.textContent = '创建';
+    } else {
+      if (newFurniTitle) newFurniTitle.textContent = '重命名家具';
+      if (newFurniDesc) newFurniDesc.textContent = '修改这件自定义家具在游戏里显示的名字。';
+      if (newFurniName) newFurniName.value = currentName || '';
+      if (newFurniOk) newFurniOk.textContent = '保存名称';
+    }
+    if (newFurniMask) newFurniMask.hidden = false;
+    setTimeout(function () { try { newFurniName.focus(); newFurniName.select(); } catch (e) { /* 忽略 */ } }, 30);
+  }
+  function closeFurniModal() { if (newFurniMask) newFurniMask.hidden = true; }
+  function submitFurniModal() {
+    if (!isOwner) return;
+    var name = String(newFurniName && newFurniName.value || '').trim().slice(0, 20);
+    if (!name) { if (newFurniErr) newFurniErr.textContent = '请输入家具名称'; return; }
+    if (furniModalMode === 'create') {
+      var id = 'my_' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+      while (CUSTOM[id] || BASE_TYPES[id] || working[id]) id += 'x';
+      CUSTOM[id] = { name: name, parts: [[-0.25, 0.25, 0, 0.5, -0.25, 0.25, '#d9a474', 0, 0]] };
+      rebuildCatalog();
+      buildWorkingType(id);
+      curCat = 'custom';
+      curType = id;
+      expandedBox = 0;
+      dirty[id] = true;
+      closeFurniModal();
+      renderAll();
+      updateViewHint();
+      toast('已新建「' + name + '」：用「＋ 添加部件」加方块 / 圆柱 / 球体，完成后点保存');
+    } else {
+      var tid = furniModalMode;
+      if (CUSTOM[tid] && working[tid]) {
+        CUSTOM[tid].name = name;
+        working[tid].name = name;
+        dirty[tid] = true;
+        closeFurniModal();
+        renderTypeList();
+        renderParts();
+        updateHead();
+        toast('已把家具重命名为「' + name + '」');
+      } else {
+        closeFurniModal();
+      }
+    }
+  }
+  if (newFurniBtn) newFurniBtn.addEventListener('click', function () { if (isOwner && loaded) openFurniModal('create'); });
+  if (renameFurniBtn) renameFurniBtn.addEventListener('click', function () {
+    if (!isOwner || !CUSTOM[curType]) return;
+    openFurniModal(curType, working[curType] ? working[curType].name : CUSTOM[curType].name);
+  });
+  if (delFurniBtn) delFurniBtn.addEventListener('click', function () {
+    if (!isOwner || !CUSTOM[curType]) return;
+    var nm = CUSTOM[curType].name || curType;
+    if (typeof window.confirm === 'function' && !window.confirm('确定删除自定义家具「' + nm + '」吗？\n（删除后还要点「保存并投入游戏」才会同步到游戏）')) return;
+    var t = curType;
+    delete CUSTOM[t];
+    delete working[t];
+    dirty[t] = true; // 让保存按钮可用：保存时整份自定义家具列表会同步出去
+    rebuildCatalog();
+    var c0 = CATS.length ? CATS[0] : null;
+    curCat = c0 ? c0.id : '';
+    curType = (c0 && c0.types.length) ? c0.types[0] : '';
+    expandedBox = 0;
+    viewRot = 0;
+    renderAll();
+    updateViewHint();
+    toast('已删除「' + nm + '」，点「保存并投入游戏」同步到游戏');
+  });
+  if (newFurniCancel) newFurniCancel.addEventListener('click', closeFurniModal);
+  if (newFurniOk) newFurniOk.addEventListener('click', submitFurniModal);
+  if (newFurniName) newFurniName.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') submitFurniModal(); });
+  if (newFurniMask) newFurniMask.addEventListener('click', function (ev) { if (ev.target === newFurniMask) closeFurniModal(); });
 
   if (viewBar) viewBar.addEventListener('click', function (ev) {
     var chip = ev.target.closest ? ev.target.closest('.view-chip') : null;
@@ -1166,25 +1502,46 @@
     for (var k in dirty) if (dirty.hasOwnProperty(k) && dirty[k]) keys.push(k);
     if (!keys.length) return;
     var next = clone(REPAIRS);
+    var nextCustom = clone(CUSTOM);
+    var savedCount = 0;
     for (var i = 0; i < keys.length; i++) {
       var t = keys[i], d = working[t];
-      if (!d) continue;
-      if (!d.views) d.views = [d.boxes, d.boxes, d.boxes, d.boxes];
-      var outViews = [];
-      for (var v = 0; v < 4; v++) {
-        var nb = normalizeBoxes(d.views[v]);
-        if (!nb.length) { toast('「' + (d.name || t) + '」在视角 ' + VIEW_NAMES[v] + ' 至少要保留 1 个部件'); return; }
-        outViews.push(nb);
+      if (!d) continue; // 已删除的自定义家具：直接不出现在新的 custom 里
+      if (d.custom) {
+        var parts = normalizeBoxes(d.views[0]);
+        if (!parts.length) { toast('「' + (d.name || t) + '」至少要保留 1 个部件'); return; }
+        nextCustom[t] = { name: d.name || '自定义家具', parts: parts };
+        savedCount++;
+      } else {
+        if (!d.views) d.views = [d.boxes, d.boxes, d.boxes, d.boxes];
+        var outViews = [];
+        for (var v = 0; v < 4; v++) {
+          var nb = normalizeBoxes(d.views[v]);
+          if (!nb.length) { toast('「' + (d.name || t) + '」在视角 ' + VIEW_NAMES[v] + ' 至少要保留 1 个部件'); return; }
+          outViews.push(nb);
+        }
+        next[t] = { boxes: normalizeBoxes(outViews[0]), views: outViews };
+        savedCount++;
       }
-      next[t] = { boxes: normalizeBoxes(outViews[0]), views: outViews };
     }
     saveBtn.disabled = true;
-    backendSaveAll(next, 'Update furniture repairs: ' + keys.join(', ')).then(function (res) {
+    backendSaveAll(next, 'Update furniture: ' + keys.join(', '), nextCustom).then(function (res) {
       REPAIRS = normalizeRepairsMap(res.repairs || next);
+      CUSTOM = normalizeCustomMap(res.custom !== undefined ? res.custom : nextCustom);
       dirty = {};
+      rebuildCatalog();
       working = buildWorking();
-      refreshCurrent();
-      toast('已保存并投入游戏（' + keys.length + ' 件家具 · 4 个视角分别保存）· 所有玩家刷新后同步生效');
+      if (!working[curType]) {
+        var c0 = CATS.length ? CATS[0] : null;
+        curCat = c0 ? c0.id : '';
+        curType = (c0 && c0.types.length) ? c0.types[0] : '';
+        expandedBox = 0;
+        renderAll();
+        updateViewHint();
+      } else {
+        refreshCurrent();
+      }
+      toast('已保存并投入游戏（' + (savedCount ? savedCount + ' 件改动' : '自定义家具已同步') + '）· 所有玩家刷新后同步生效');
     }).catch(function (err) {
       if (err && err.status === 401) sessionExpired(err.message);
       else toast('保存失败：' + (err && err.message ? err.message : '网络错误'));
@@ -1199,8 +1556,10 @@
 
   function doReset() {
     if (!isOwner || !loaded) return;
+    if (working[curType] && working[curType].custom) return;
     backendResetType(curType).then(function (res) {
       REPAIRS = normalizeRepairsMap(res.repairs || {});
+      if (res && res.custom !== undefined) { CUSTOM = normalizeCustomMap(res.custom); rebuildCatalog(); }
       delete dirty[curType];
       buildWorkingType(curType);
       expandedBox = 0;
@@ -1226,8 +1585,9 @@
         var ser = serializeRepairItem(data[t]);
         if (ser) exportData[t] = ser;
       }
-      if (!Object.keys(exportData).length) { toast('还没有保存任何修复'); return; }
-      var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: exportData }, null, 2);
+      var cro = serializeCustomMap(res && res.custom !== undefined ? res.custom : CUSTOM);
+      if (!Object.keys(exportData).length && !Object.keys(cro).length) { toast('还没有保存任何修复或自定义家具'); return; }
+      var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: exportData, custom: cro }, null, 2);
       var blob = new Blob([text], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -1238,7 +1598,7 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 300);
-      toast('已导出修复包（' + Object.keys(data).length + ' 件家具）');
+      toast('已导出修复包（' + Object.keys(exportData).length + ' 件修复家具、' + Object.keys(cro).length + ' 件自定义家具）');
     }).catch(function (err) {
       toast('导出失败：' + (err && err.message ? err.message : '网络错误'));
     });
@@ -1255,7 +1615,8 @@
         var rep = data && data.repairs ? data.repairs : data;
         if (!rep || typeof rep !== 'object' || Array.isArray(rep)) throw new Error('bad');
         var next = clone(REPAIRS);
-        var n = 0;
+        var nextCustom = clone(CUSTOM);
+        var n = 0, nc = 0;
         for (var t in rep) {
           if (!rep.hasOwnProperty(t) || !BASE_TYPES[t]) continue;
           var item = normalizeRepairItem(rep[t]);
@@ -1265,14 +1626,31 @@
             n++;
           }
         }
-        if (!n) throw new Error('empty');
+        if (data && data.custom && typeof data.custom === 'object' && !Array.isArray(data.custom)) {
+          var incomingCustom = normalizeCustomMap(data.custom);
+          for (var cid in incomingCustom) {
+            if (!incomingCustom.hasOwnProperty(cid)) continue;
+            nextCustom[cid] = incomingCustom[cid];
+            nc++;
+          }
+        }
+        if (!n && !nc) throw new Error('empty');
         ensureVerified(function () {
-          backendSaveAll(next, 'Import furniture repairs').then(function (res) {
+          backendSaveAll(next, 'Import furniture data', nextCustom).then(function (res) {
             REPAIRS = normalizeRepairsMap(res.repairs || next);
+            CUSTOM = normalizeCustomMap(res.custom !== undefined ? res.custom : nextCustom);
             dirty = {};
+            rebuildCatalog();
             working = buildWorking();
-            refreshCurrent();
-            toast('已导入修复包（' + n + ' 件家具 · 4 个视角）并同步到游戏');
+            if (!working[curType]) {
+              var c0 = CATS.length ? CATS[0] : null;
+              curCat = c0 ? c0.id : '';
+              curType = (c0 && c0.types.length) ? c0.types[0] : '';
+            }
+            expandedBox = 0;
+            renderAll();
+            updateViewHint();
+            toast('已导入（' + n + ' 件修复家具、' + nc + ' 件自定义家具）并同步到游戏');
           }).catch(function (err) {
             if (err && err.status === 401) sessionExpired(err.message);
             else toast('导入失败：' + (err && err.message ? err.message : '网络错误'));
@@ -1375,13 +1753,16 @@
         return res.json();
       }).then(function (base) {
         ORDER = base.order || [];
-        CATS = base.cats || [];
+        BASE_CATS = base.cats || [];
         BASE_TYPES = base.base || base.types || {};
+        return loadRepairsGitHub(TOKEN);
+      }).then(function (payload) {
+        payload = payload || { repairs: {}, custom: {} };
+        REPAIRS = payload.repairs || {};
+        CUSTOM = payload.custom || {};
+        rebuildCatalog();
         curCat = CATS.length ? CATS[0].id : '';
         curType = (CATS.length && CATS[0].types && CATS[0].types[0]) || '';
-        return loadRepairsGitHub(TOKEN);
-      }).then(function (reps) {
-        REPAIRS = reps || {};
         working = buildWorking();
         loaded = true;
         isOwner = true; // GitHub 模式：打开即可直接编辑，保存/同步时才需要验证 Token
@@ -1412,9 +1793,11 @@
 
     apiFetch('/api/furniture').then(function (data) {
       ORDER = data.order || [];
-      CATS = data.cats || [];
+      BASE_CATS = data.cats || [];
       BASE_TYPES = data.base || {};
       REPAIRS = normalizeRepairsMap(data.repairs);
+      CUSTOM = normalizeCustomMap(data.custom);
+      rebuildCatalog();
       curCat = CATS.length ? CATS[0].id : '';
       curType = (CATS.length && CATS[0].types && CATS[0].types[0]) || '';
       working = buildWorking();
