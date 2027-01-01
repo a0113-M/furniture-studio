@@ -393,6 +393,9 @@
   var newFurniBtn = $('newFurniBtn');
   var renameFurniBtn = $('renameFurniBtn');
   var delFurniBtn = $('delFurniBtn');
+  var rotatePartBtn = $('rotatePartBtn');
+  var moveDupBtn = $('moveDupBtn');
+  var moveColor = $('moveColor');
   var editHint = $('editHint');
   var newFurniMask = $('newFurniMask');
   var newFurniTitle = $('newFurniTitle');
@@ -502,7 +505,7 @@
     }
     function proj(x, y, z) { var r = rawProj(x, y, z); return [ox + r[0] * sc, oy + r[1] * sc]; }
 
-    // 网格视图：地面网格（X/Z）+ 背面高度网格（Y），每小格 5cm，每 25cm 一条深线
+    // 网格视图：立体三面网格（地面 X/Z + 背面 Z=后 的高度网格 + 左面 X=左 的高度网格），每小格 5cm，每 25cm 一条深线
     if (opts.grid) {
       var gs = 0.05, gm = 0.25;
       var gx0 = Math.floor(minBX / gs) * gs - gm, gx1 = Math.ceil(maxBX / gs) * gs + gm;
@@ -529,12 +532,14 @@
       for (var iz = 0; iz <= nZ; iz++) {
         var gz = gz0 + iz * gs;
         var majorZ = Math.abs(gz / gm - Math.round(gz / gm)) < 1e-4;
-        gridLine([gx0, 0, gz], [gx1, 0, gz], majorZ, 1);
+        gridLine([gx0, 0, gz], [gx1, 0, gz], majorZ, 1);          // 地面
+        gridLine([gx0, 0, gz], [gx0, gy1, gz], majorZ, 0.55);     // 左侧高度网格
       }
       for (var iy = 0; iy <= nY; iy++) {
         var gy = iy * gs;
         var majorY = Math.abs(gy / gm - Math.round(gy / gm)) < 1e-4;
-        gridLine([gx0, gy, gz0], [gx1, gy, gz0], majorY, 0.55);
+        gridLine([gx0, gy, gz0], [gx1, gy, gz0], majorY, 0.55);    // 背面高度网格
+        gridLine([gx0, gy, gz0], [gx0, gy, gz1], majorY, 0.55);    // 左侧高度网格
       }
     }
 
@@ -765,7 +770,7 @@
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
       var isCustomNow = !!(working[curType] && working[curType].custom);
-      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存') + (gridMode ? ' · 网格 5cm 开' : '');
+      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存') + (gridMode ? ' · 三面网格 5cm 开' : '');
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -799,7 +804,7 @@
   function drawPreview(fixedView) {
     previewInfo = renderModel(viewCanvas, curBoxes(), {
       rot: viewRot, wire: wireMode, grid: gridMode, highlight: expandedBox, handles: isOwner && loaded,
-      lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
+      lw: 1.65, pad: 0.10, fallbackW: 320, fallbackH: 280,
       fixedView: fixedView || null,
       emptyText: loaded ? '暂无部件' : (IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…')
     });
@@ -935,8 +940,55 @@
     if (layerEl) layerEl.textContent = n ? ('层级 ' + (curRank + 1) + ' / ' + n) : '层级 -';
     if (upBtn) upBtn.disabled = !ok || curRank >= n - 1;
     if (downBtn) downBtn.disabled = !ok || curRank <= 0;
+    if (rotatePartBtn) rotatePartBtn.disabled = !ok;
+    if (moveDupBtn) moveDupBtn.disabled = !ok;
+    if (moveColor) {
+      moveColor.disabled = !ok;
+      if (ok) {
+        var selNorm = normalizeBoxes([boxes[expandedBox]])[0];
+        if (selNorm) moveColor.value = /^#[0-9a-fA-F]{6}$/.test(selNorm[6]) ? selNorm[6].toLowerCase() : '#d9a474';
+      }
+    }
     var btns = panel.querySelectorAll('.mv-btn');
     for (var i = 0; i < btns.length; i++) btns[i].disabled = !ok;
+  }
+
+  function rotatePartAt(bi) {
+    if (!isOwner || !loaded) return;
+    var boxes = curBoxes();
+    var b = boxes[bi];
+    if (!b) return;
+    var o = normalizeBoxes([b])[0];
+    if (!o) return;
+    var cx = (o[0] + o[1]) / 2, cz = (o[4] + o[5]) / 2;
+    var w = o[1] - o[0], d = o[5] - o[4];
+    var nw = d, nd = w;
+    cx = Math.max(-3 + nw / 2, Math.min(3 - nw / 2, cx));
+    cz = Math.max(-3 + nd / 2, Math.min(3 - nd / 2, cz));
+    boxes[bi] = buildBoxRow(o, cx - nw / 2, cx + nw / 2, o[2], o[3], cz - nd / 2, cz + nd / 2);
+    markDirty();
+    renderParts();
+    drawPreview();
+    updateMovePanel();
+    toast('部件 ' + (bi + 1) + ' 已水平旋转 90°');
+  }
+  function duplicatePartAt(bi) {
+    if (!isOwner || !loaded) return;
+    var boxes = curBoxes();
+    if (!boxes[bi]) return;
+    ensureLayers(boxes);
+    var copy = clone(boxes[bi]);
+    copy[7] = boxes.length;
+    boxes.splice(bi + 1, 0, copy);
+    normalizeLayers(boxes);
+    expandedBox = bi + 1;
+    markDirty();
+    renderParts();
+    drawPreview();
+    updateMovePanel();
+    var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    toast('已复制部件 ' + (bi + 1));
   }
 
   function changeLayerAt(bi, dir) {
@@ -1010,6 +1062,24 @@
     var upBtn = $('layerUpBtn'), downBtn = $('layerDownBtn');
     if (upBtn) upBtn.addEventListener('click', function () { changeLayerAt(expandedBox, 1); });
     if (downBtn) downBtn.addEventListener('click', function () { changeLayerAt(expandedBox, -1); });
+    if (rotatePartBtn) rotatePartBtn.addEventListener('click', function () { rotatePartAt(expandedBox); });
+    if (moveDupBtn) moveDupBtn.addEventListener('click', function () { duplicatePartAt(expandedBox); });
+    if (moveColor) moveColor.addEventListener('input', function () {
+      if (!isOwner) return;
+      var boxes = curBoxes();
+      var b = boxes[expandedBox];
+      if (!b) return;
+      b[6] = moveColor.value;
+      markDirty();
+      var part = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
+      if (part) {
+        var sw = part.querySelector('.swatch');
+        if (sw) sw.style.background = moveColor.value;
+        var ci = part.querySelector('input[type=color]');
+        if (ci) ci.value = moveColor.value;
+      }
+      drawPreview();
+    });
   }
   bindMoveButtons();
 
@@ -1464,19 +1534,7 @@
       if (act === 'layer-up' || act === 'layer-down') {
         changeLayerAt(bi, act === 'layer-up' ? 1 : -1);
       } else if (act === 'dup') {
-        ensureLayers(boxes);
-        var copy = clone(boxes[bi]);
-        copy[7] = boxes.length;
-        boxes.splice(bi + 1, 0, copy);
-        normalizeLayers(boxes);
-        expandedBox = bi + 1;
-        markDirty();
-        renderParts();
-        drawPreview();
-        updateMovePanel();
-        var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
-        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-        toast('已复制部件 ' + (bi + 1));
+        duplicatePartAt(bi);
       } else if (act === 'del') {
         if (boxes.length <= 1) { toast('至少要保留 1 个部件'); return; }
         boxes.splice(bi, 1);

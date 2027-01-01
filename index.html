@@ -68,7 +68,7 @@
 
   /* ---------------- 3D 预览 ---------------- */
   .stage {
-    position: relative; flex: none; height: clamp(230px, 37vh, 320px);
+    position: relative; flex: none; height: clamp(250px, 44vh, 420px);
     background: radial-gradient(90% 85% at 50% 42%, #fefbf4 0%, #f6eddd 58%, #e9e3d3 100%);
     border-bottom: 1.5px solid #e0d1bc; overflow: hidden;
   }
@@ -82,36 +82,37 @@
   .view-chip.active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .view-hint { font-size: 10px; font-weight: 700; color: #9b8976; margin-left: 2px; }
   .move-panel {
-    margin: 8px 12px 0; padding: 9px 10px; border-radius: 14px; border: 1.5px solid #eadbc5;
-    background: var(--paper-2); display: flex; flex-direction: column; gap: 8px;
+    margin: 6px 12px 0; padding: 7px 9px; border-radius: 12px; border: 1.5px solid #eadbc5;
+    background: var(--paper-2); display: flex; flex-direction: column; gap: 6px;
   }
-  .move-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .move-head strong { font-size: 12px; font-weight: 800; color: #4b392c; }
-  .move-head span { font-size: 10px; font-weight: 700; color: #94816c; }
-  .move-controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 34px); gap: 5px; }
+  .move-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .move-head strong { font-size: 11.5px; font-weight: 800; color: #4b392c; }
+  .move-head span { font-size: 9.5px; font-weight: 700; color: #94816c; }
+  .move-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(3, 28px); gap: 4px; }
   .mv-btn {
-    height: 34px; border-radius: 10px; border: 1.5px solid #e4d5bf; background: #fffaf0; color: #5b4633;
-    font-size: 11px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+    height: 28px; border-radius: 8px; border: 1.5px solid #e4d5bf; background: #fffaf0; color: #5b4633;
+    font-size: 10.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
   }
   .mv-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .mv-btn:disabled { opacity: .38; pointer-events: none; }
-  .mv-mid { display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #a5937e; border-radius: 10px; background: #f8f1e5; }
-  .updown { display: flex; flex-direction: column; gap: 5px; }
-  .updown .mv-btn { height: 37px; padding: 0 13px; }
-  .key-hint { font-size: 10px; font-weight: 700; color: #94816c; line-height: 1.5; }
+  .mv-mid { display: grid; place-items: center; font-size: 9.5px; font-weight: 800; color: #a5937e; border-radius: 8px; background: #f8f1e5; }
+  .updown { display: flex; flex-direction: column; gap: 4px; }
+  .updown .mv-btn { height: 30px; padding: 0 10px; }
+  .key-hint { font-size: 9.5px; font-weight: 700; color: #94816c; line-height: 1.4; }
   .layer-bar {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding-top: 8px; border-top: 1px dashed #eadbc5;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding-top: 6px; border-top: 1px dashed #eadbc5;
   }
-  .layer-bar strong { font-size: 11.5px; font-weight: 800; color: #4b392c; white-space: nowrap; }
-  .layer-btns { display: flex; gap: 5px; }
+  .layer-bar strong { font-size: 11px; font-weight: 800; color: #4b392c; white-space: nowrap; }
   .layer-btn {
-    height: 32px; padding: 0 10px; border-radius: 10px; border: 1.5px solid #e4d5bf; background: #fffaf0; color: #5b4633;
-    font-size: 11px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+    height: 29px; padding: 0 9px; border-radius: 8px; border: 1.5px solid #e4d5bf; background: #fffaf0; color: #5b4633;
+    font-size: 10.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
   }
   .layer-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .layer-btn:disabled { opacity: .38; pointer-events: none; }
+  .layer-bar .color-field { font-size: 10px; gap: 4px; }
+  .layer-bar .color-field input[type=color] { width: 30px; height: 27px; padding: 1px; border-radius: 7px; }
   .stage-tools { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
   .stage-btn {
     height: var(--btn-h); padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
@@ -302,7 +303,7 @@
     <div class="move-panel" id="movePanel">
       <div class="move-head">
         <strong id="moveTitle">移动部件（加载中…）</strong>
-        <span>每次 5cm · 点按一次 / 按住连续移动</span>
+        <span>5cm/次 · 长按连续</span>
       </div>
       <div class="move-controls">
         <div class="dpad" aria-label="前后左右移动">
@@ -324,11 +325,11 @@
       </div>
       <div class="layer-bar">
         <strong id="moveLayer">层级 -</strong>
-        <div class="layer-btns">
-          <button class="layer-btn" id="layerUpBtn" type="button" disabled>↑ 上一层</button>
-          <button class="layer-btn" id="layerDownBtn" type="button" disabled>↓ 下一层</button>
-        </div>
-        <span class="key-hint">数字越大越靠上显示（当前视角独立）</span>
+        <button class="layer-btn" id="layerUpBtn" type="button" disabled title="数字越大越靠上显示">↑ 上移</button>
+        <button class="layer-btn" id="layerDownBtn" type="button" disabled title="数字越小越靠下显示">↓ 下移</button>
+        <button class="layer-btn" id="rotatePartBtn" type="button" disabled title="把选中的部件水平旋转 90°">↻ 旋转</button>
+        <button class="layer-btn" id="moveDupBtn" type="button" disabled title="复制选中的部件">复制</button>
+        <label class="color-field" title="修改选中部件的颜色">颜色 <input type="color" id="moveColor" value="#d9a474" disabled></label>
       </div>
     </div>
     <div class="row-scroll" id="cats"></div>
@@ -411,7 +412,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="github-config.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
