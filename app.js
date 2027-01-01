@@ -354,6 +354,8 @@
   var expandedBox = 0;
   var viewRot = 0;
   var wireMode = false;
+  var gridMode = false;
+  var GRID_STEP = 0.05;
 
   /* ================================================================== DOM */
   var $ = function (id) { return document.getElementById(id); };
@@ -373,6 +375,7 @@
   var dirtyTag = $('dirtyTag');
   var rotBtn = $('rotBtn');
   var wireBtn = $('wireBtn');
+  var gridBtn = $('gridBtn');
   var roBanner = $('roBanner');
   var unlockBtn = $('unlockBtn');
   var modeBadge = $('modeBadge');
@@ -498,6 +501,42 @@
       sc = opts.fixedView.sc; ox = opts.fixedView.ox; oy = opts.fixedView.oy;
     }
     function proj(x, y, z) { var r = rawProj(x, y, z); return [ox + r[0] * sc, oy + r[1] * sc]; }
+
+    // 网格视图：地面网格（X/Z）+ 背面高度网格（Y），每小格 5cm，每 25cm 一条深线
+    if (opts.grid) {
+      var gs = 0.05, gm = 0.25;
+      var gx0 = Math.floor(minBX / gs) * gs - gm, gx1 = Math.ceil(maxBX / gs) * gs + gm;
+      var gz0 = Math.floor(minBZ / gs) * gs - gm, gz1 = Math.ceil(maxBZ / gs) * gs + gm;
+      var maxY = 0;
+      for (var gbi = 0; gbi < boxes.length; gbi++) maxY = Math.max(maxY, boxes[gbi].y1);
+      var gy1 = Math.ceil(maxY / gm) * gm + gm;
+      function gridLine(a, b3, major, alphaScale) {
+        var p1 = proj(a[0], a[1], a[2]), p2 = proj(b3[0], b3[1], b3[2]);
+        c2.beginPath(); c2.moveTo(p1[0], p1[1]); c2.lineTo(p2[0], p2[1]);
+        c2.strokeStyle = major ? 'rgba(106,73,56,' + (0.24 * alphaScale) + ')' : 'rgba(106,73,56,' + (0.085 * alphaScale) + ')';
+        c2.lineWidth = major ? 1.0 : 0.55;
+        c2.stroke();
+      }
+      var nX = Math.max(0, Math.round((gx1 - gx0) / gs));
+      var nZ = Math.max(0, Math.round((gz1 - gz0) / gs));
+      var nY = Math.max(0, Math.round(gy1 / gs));
+      for (var ix = 0; ix <= nX; ix++) {
+        var gx = gx0 + ix * gs;
+        var majorX = Math.abs(gx / gm - Math.round(gx / gm)) < 1e-4;
+        gridLine([gx, 0, gz0], [gx, 0, gz1], majorX, 1);          // 地面
+        gridLine([gx, 0, gz0], [gx, gy1, gz0], majorX, 0.55);     // 背面高度网格
+      }
+      for (var iz = 0; iz <= nZ; iz++) {
+        var gz = gz0 + iz * gs;
+        var majorZ = Math.abs(gz / gm - Math.round(gz / gm)) < 1e-4;
+        gridLine([gx0, 0, gz], [gx1, 0, gz], majorZ, 1);
+      }
+      for (var iy = 0; iy <= nY; iy++) {
+        var gy = iy * gs;
+        var majorY = Math.abs(gy / gm - Math.round(gy / gm)) < 1e-4;
+        gridLine([gx0, gy, gz0], [gx1, gy, gz0], majorY, 0.55);
+      }
+    }
 
     var shadowC = proj((minBX + maxBX) / 2, 0, (minBZ + maxBZ) / 2);
     var shadowR = Math.max((maxBX - minBX) / 2 * sc, 22);
@@ -634,7 +673,70 @@
       }
     }
 
-    return { boxes: boxes, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
+    // 选中方块上的直接操作手柄：
+    // 橙色圆点 = 拖对应可见面改厚薄；蓝绿色圆点 = 上下移动整个部件（拖方块本身 = 水平移动）
+    var handles = [];
+    if (opts.handles && hi != null) {
+      var hiBox = null;
+      for (var hb = 0; hb < boxes.length; hb++) if (boxes[hb].idx === hi) { hiBox = boxes[hb]; break; }
+      if (hiBox) {
+        function polyCenter2(poly) {
+          var sx = 0, sy = 0;
+          for (var pk = 0; pk < poly.length; pk++) { sx += poly[pk][0]; sy += poly[pk][1]; }
+          return [sx / poly.length, sy / poly.length];
+        }
+        var cTop = polyCenter2(hiBox.polys.top), cX = polyCenter2(hiBox.polys.x), cZ = polyCenter2(hiBox.polys.z);
+        var moveYH = { kind: 'moveY', x: cTop[0], y: Math.max(22, cTop[1] - 34) };
+        handles = [
+          { kind: 'resizeTop', x: cTop[0], y: cTop[1] },
+          { kind: 'resizeWx', x: cX[0], y: cX[1] },
+          { kind: 'resizeWz', x: cZ[0], y: cZ[1] },
+          moveYH
+        ];
+        c2.save();
+        // 上下移动手柄（蓝绿色）
+        c2.setLineDash([4, 3]);
+        c2.strokeStyle = 'rgba(95,168,159,.85)'; c2.lineWidth = 1.5;
+        c2.beginPath(); c2.moveTo(cTop[0], cTop[1]); c2.lineTo(moveYH.x, moveYH.y + 10); c2.stroke();
+        c2.setLineDash([]);
+        c2.shadowColor = 'rgba(50,35,20,.28)'; c2.shadowBlur = 6; c2.shadowOffsetY = 2;
+        c2.beginPath(); c2.arc(moveYH.x, moveYH.y, 10.5, 0, TAU); c2.fillStyle = '#5fa89f'; c2.fill();
+        c2.shadowColor = 'transparent'; c2.shadowBlur = 0; c2.shadowOffsetY = 0;
+        c2.beginPath(); c2.arc(moveYH.x, moveYH.y, 10.5, 0, TAU); c2.lineWidth = 2.2; c2.strokeStyle = '#fffaf0'; c2.stroke();
+        c2.strokeStyle = '#fffaf0'; c2.lineWidth = 1.9; c2.lineCap = 'round';
+        c2.beginPath();
+        c2.moveTo(moveYH.x, moveYH.y - 4.6); c2.lineTo(moveYH.x, moveYH.y + 4.6);
+        c2.moveTo(moveYH.x - 3.2, moveYH.y - 1.8); c2.lineTo(moveYH.x, moveYH.y - 5); c2.lineTo(moveYH.x + 3.2, moveYH.y - 1.8);
+        c2.moveTo(moveYH.x - 3.2, moveYH.y + 1.8); c2.lineTo(moveYH.x, moveYH.y + 5); c2.lineTo(moveYH.x + 3.2, moveYH.y + 1.8);
+        c2.stroke();
+        // 改厚薄手柄（橙色）
+        var R = 9;
+        function norm2h(x, y) { var l = Math.sqrt(x * x + y * y) || 1; return [x / l, y / l]; }
+        var dirTop = [0, -1], dirX = norm2h(CY, SP * SY), dirZ = norm2h(-SY, SP * CY);
+        var resHandles = handles.slice(0, 3);
+        for (var hh = 0; hh < resHandles.length; hh++) {
+          var hd = resHandles[hh];
+          c2.beginPath(); c2.arc(hd.x, hd.y, R, 0, TAU); c2.fillStyle = '#f3b55c'; c2.fill();
+          c2.lineWidth = 2.2; c2.strokeStyle = '#fffaf0'; c2.stroke();
+          var dir = hd.kind === 'resizeTop' ? dirTop : (hd.kind === 'resizeWx' ? dirX : dirZ);
+          var L = R * 0.42, H = R * 0.23, ang = 0.62;
+          var ex = hd.x + dir[0] * L, ey = hd.y + dir[1] * L;
+          var sx = hd.x - dir[0] * L, sy = hd.y - dir[1] * L;
+          c2.beginPath();
+          c2.moveTo(sx, sy); c2.lineTo(ex, ey);
+          function arrowHead2(px, py, dx2, dy2) {
+            var a1 = Math.atan2(dy2, dx2) + ang, a2 = Math.atan2(dy2, dx2) - ang;
+            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a1) * H, py - Math.sin(a1) * H);
+            c2.moveTo(px, py); c2.lineTo(px - Math.cos(a2) * H, py - Math.sin(a2) * H);
+          }
+          arrowHead2(ex, ey, dir[0], dir[1]);
+          arrowHead2(sx, sy, -dir[0], -dir[1]);
+          c2.strokeStyle = '#fffaf0'; c2.lineWidth = 1.8; c2.lineCap = 'round'; c2.stroke();
+        }
+        c2.restore();
+      }
+    }
+    return { boxes: boxes, handles: handles, sc: sc, ox: ox, oy: oy, w: cssW, h: cssH };
   }
 
   function curBoxes() {
@@ -663,7 +765,7 @@
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
       var isCustomNow = !!(working[curType] && working[curType].custom);
-      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存');
+      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存') + (gridMode ? ' · 网格 5cm 开' : '');
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -688,13 +790,16 @@
     if (text) { stageHint.textContent = text; return; }
     if (!loaded) { stageHint.textContent = IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…'; return; }
     stageHint.textContent = isOwner
-      ? '点方块选中；方向键 ←→ 左右 · ↑↓ 前后 · Shift+↑↓ 上下，也可按住拖动方块水平移动'
-      : '只读预览：可以切换角度 / 线稿检查；解锁管理员后才能编辑';
+      ? (gridMode
+        ? '网格已开（5cm）：拖方块 / 蓝色箭头移动，拖橙色圆点改厚薄，自动对齐网格'
+        : '点方块选中；拖方块水平移动，蓝箭头上下移动，橙点改厚薄；方向键也可移动')
+      : '只读预览：可以切换角度 / 线稿 / 网格检查；解锁管理员后才能编辑';
   }
 
   function drawPreview(fixedView) {
     previewInfo = renderModel(viewCanvas, curBoxes(), {
-      rot: viewRot, wire: wireMode, highlight: expandedBox, lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
+      rot: viewRot, wire: wireMode, grid: gridMode, highlight: expandedBox, handles: isOwner && loaded,
+      lw: 1.65, pad: 0.13, fallbackW: 320, fallbackH: 280,
       fixedView: fixedView || null,
       emptyText: loaded ? '暂无部件' : (IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…')
     });
@@ -932,15 +1037,43 @@
     return null;
   }
   function round3(n) { return Math.round(n * 1000) / 1000; }
+  var HANDLE_HIT_R = 17;
+  function hitHandle(pt) {
+    if (!previewInfo || !previewInfo.handles || !previewInfo.handles.length) return null;
+    for (var i = previewInfo.handles.length - 1; i >= 0; i--) {
+      var h = previewInfo.handles[i];
+      var dx = pt.x - h.x, dy = pt.y - h.y;
+      if (dx * dx + dy * dy <= HANDLE_HIT_R * HANDLE_HIT_R) return h;
+    }
+    return null;
+  }
 
   viewCanvas.addEventListener('pointerdown', function (ev) {
     if (!isOwner || !loaded) return;
     if (ev.button != null && ev.button !== 0) return;
     if (!previewInfo || !previewInfo.sc) return;
     var pt = canvasPoint(ev);
+    var view = { sc: previewInfo.sc, ox: previewInfo.ox, oy: previewInfo.oy };
+    var h = hitHandle(pt);
+    if (h) {
+      var selBox = curBoxes()[expandedBox];
+      var selOrig = selBox ? normalizeBoxes([selBox])[0] : null;
+      if (!selOrig) return;
+      dragState = {
+        mode: h.kind,
+        boxIdx: expandedBox,
+        startX: pt.x, startY: pt.y,
+        orig: selOrig,
+        view: view,
+        moved: false
+      };
+      try { viewCanvas.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      viewCanvas.style.cursor = 'grabbing';
+      ev.preventDefault();
+      return;
+    }
     var hit = hitBox(pt);
     if (!hit) return;
-    var view = { sc: previewInfo.sc, ox: previewInfo.ox, oy: previewInfo.oy };
     if (expandedBox !== hit.idx) {
       expandedBox = hit.idx;
       renderParts();
@@ -967,7 +1100,7 @@
     if (!dragState) {
       if (isOwner && loaded && previewInfo) {
         var hp = canvasPoint(ev);
-        viewCanvas.style.cursor = hitBox(hp) ? 'move' : 'default';
+        viewCanvas.style.cursor = hitHandle(hp) ? 'grab' : (hitBox(hp) ? 'move' : 'default');
       }
       return;
     }
@@ -980,24 +1113,74 @@
     var sc = dragState.view.sc;
     var vX = [sc * CY, sc * SP * SY];   // 世界 +X 在屏幕上的方向
     var vZ = [-sc * SY, sc * SP * CY];  // 世界 +Z 在屏幕上的方向
+    var vY = [0, -sc * CP];             // 世界 +Y 在屏幕上的方向（屏幕向上）
     var det = vX[0] * vZ[1] - vZ[0] * vX[1];
     if (!det) return;
     var boxes = curBoxes();
     if (!boxes[dragState.boxIdx]) return;
     var o = dragState.orig;
-    var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
-    var wdz = (vX[0] * dy - dx * vX[1]) / det;
-    // wdx / wdz 是当前视角方向，换算回方块本地坐标
-    var locDrag = rotXZ(wdx, wdz, (4 - viewRot) % 4);
-    var sxz = o[1] - o[0], szz = o[5] - o[4];
-    var cx = Math.max(-3, Math.min(3 - sxz, o[0] + locDrag[0]));
-    var cz = Math.max(-3, Math.min(3 - szz, o[4] + locDrag[1]));
-    boxes[dragState.boxIdx] = buildBoxRow(o, cx, cx + sxz, o[2], o[3], cz, cz + szz);
+    var nx0 = o[0], nx1 = o[1], ny0 = o[2], ny1 = o[3], nz0 = o[4], nz1 = o[5];
+    var minSize = gridMode ? GRID_STEP : 0.02;
+    var hint = '';
+    if (dragState.mode === 'move') {
+      var wdx = (dx * vZ[1] - vZ[0] * dy) / det;
+      var wdz = (vX[0] * dy - dx * vX[1]) / det;
+      // wdx / wdz 是当前视角方向，换算回方块本地坐标
+      var locDrag = rotXZ(wdx, wdz, (4 - viewRot) % 4);
+      var sxz = o[1] - o[0], szz = o[5] - o[4];
+      var tx = o[0] + locDrag[0], tz = o[4] + locDrag[1];
+      if (gridMode) { tx = snapGrid5(tx); tz = snapGrid5(tz); }
+      var cx = Math.max(-3, Math.min(3 - sxz, tx));
+      var cz = Math.max(-3, Math.min(3 - szz, tz));
+      nx0 = round3(cx); nx1 = round3(cx + sxz);
+      nz0 = round3(cz); nz1 = round3(cz + szz);
+      hint = '正在水平移动部件 ' + (dragState.boxIdx + 1) + '（松手后自动居中）';
+    } else if (dragState.mode === 'moveY') {
+      var aY = (dx * vY[0] + dy * vY[1]) / (vY[0] * vY[0] + vY[1] * vY[1]);
+      var bh = o[3] - o[2];
+      var ty = o[2] + aY;
+      if (gridMode) ty = snapGrid5(ty);
+      ty = Math.max(0, Math.min(4 - bh, ty));
+      ny0 = round3(ty); ny1 = round3(ty + bh);
+      hint = '上下移动部件 ' + (dragState.boxIdx + 1) + ' → 离地 ' + fmtNum(ny0) + ' m';
+    } else if (dragState.mode === 'resizeTop') {
+      var aY2 = (dx * vY[0] + dy * vY[1]) / (vY[0] * vY[0] + vY[1] * vY[1]);
+      var candY = o[3] + aY2;
+      if (gridMode) candY = snapGrid5(candY);
+      ny1 = round3(Math.max(o[2] + minSize, Math.min(4, candY)));
+      hint = '调整高度 / 厚度 → ' + fmtNum(ny1 - o[2]) + ' m';
+    } else if (dragState.mode === 'resizeWx' || dragState.mode === 'resizeWz') {
+      var f = dragState.mode === 'resizeWx' ? FACE_MAP[viewRot].wx : FACE_MAP[viewRot].wz;
+      var vv = f.axis === 0 ? vX : vZ;
+      var a = (dx * vv[0] + dy * vv[1]) / (vv[0] * vv[0] + vv[1] * vv[1]);
+      if (f.axis === 0) {
+        if (f.side === 1) {
+          var c1 = o[1] + a; if (gridMode) c1 = snapGrid5(c1);
+          nx1 = round3(Math.max(o[0] + minSize, Math.min(3, c1)));
+        } else {
+          var c0 = o[0] - a; if (gridMode) c0 = snapGrid5(c0);
+          nx0 = round3(Math.min(o[1] - minSize, Math.max(-3, c0)));
+        }
+        hint = '调整' + f.name + ' → 宽 ' + fmtNum(nx1 - nx0) + ' m';
+      } else {
+        if (f.side === 1) {
+          var c1z = o[5] + a; if (gridMode) c1z = snapGrid5(c1z);
+          nz1 = round3(Math.max(o[4] + minSize, Math.min(3, c1z)));
+        } else {
+          var c0z = o[4] - a; if (gridMode) c0z = snapGrid5(c0z);
+          nz0 = round3(Math.min(o[5] - minSize, Math.max(-3, c0z)));
+        }
+        hint = '调整' + f.name + ' → 深 ' + fmtNum(nz1 - nz0) + ' m';
+      }
+    } else {
+      return;
+    }
+    boxes[dragState.boxIdx] = buildBoxRow(o, nx0, nx1, ny0, ny1, nz0, nz1);
     markDirty();
     renderParts();
     drawPreview(dragState.view);
     updateMovePanel();
-    if (stageHint) stageHint.textContent = '正在水平移动部件 ' + (dragState.boxIdx + 1) + '（松手后自动居中；上下高度用方向键）';
+    if (stageHint) stageHint.textContent = hint + (gridMode ? '（已对齐 5cm 网格）' : '');
     ev.preventDefault();
   });
 
@@ -1172,9 +1355,9 @@
     if (renameFurniBtn) { renameFurniBtn.hidden = !isCustom; renameFurniBtn.disabled = !isOwner; }
     if (delFurniBtn) { delFurniBtn.hidden = !isCustom; delFurniBtn.disabled = !isOwner; }
     if (editHint) editHint.textContent = isCustom
-      ? '添加方块 / 圆柱 / 球体拼造型；宽 / 高 / 深在下方调整，保存后游戏里的「自定义」分类就能用'
-      : '点方块选中后用方向键移动；层级在上方调整，颜色 / 复制 / 删除在下方';
-    exportBtn.disabled = !isOwner || (Object.keys(REPAIRS).length === 0 && Object.keys(CUSTOM).length === 0);
+      ? '添加方块 / 圆柱 / 球体拼造型；拖方块 / 蓝箭头 / 橙点可直接编辑，宽高深在下方，保存后游戏可用'
+      : '点方块选中：拖方块 / 蓝箭头移动，拖橙色圆点改厚薄；方向键也可移动，层级在上方调整';
+    exportBtn.disabled = !isOwner || (Object.keys(REPAIRS).length === 0 && Object.keys(CUSTOM).length === 0 && dc === 0);
     importFile.disabled = !isOwner;
     importLabel.classList.toggle('disabled', !isOwner);
     rotBtn.disabled = false;
@@ -1315,12 +1498,14 @@
     if (!b) return;
     var o = normalizeBoxes([b])[0];
     if (!o || !isFinite(val)) return;
-    var w = Math.max(0.02, Math.min(3, o[1] - o[0]));
-    var h = Math.max(0.02, Math.min(4, o[3] - o[2]));
-    var d = Math.max(0.02, Math.min(3, o[5] - o[4]));
-    if (dim === 'w') w = Math.max(0.02, Math.min(3, val));
-    else if (dim === 'h') h = Math.max(0.02, Math.min(4, val));
-    else if (dim === 'd') d = Math.max(0.02, Math.min(3, val));
+    if (gridMode) val = Math.round(val / GRID_STEP) * GRID_STEP;
+    var ms = gridMode ? GRID_STEP : 0.02;
+    var w = Math.max(ms, Math.min(3, o[1] - o[0]));
+    var h = Math.max(ms, Math.min(4, o[3] - o[2]));
+    var d = Math.max(ms, Math.min(3, o[5] - o[4]));
+    if (dim === 'w') w = Math.max(ms, Math.min(3, val));
+    else if (dim === 'h') h = Math.max(ms, Math.min(4, val));
+    else if (dim === 'd') d = Math.max(ms, Math.min(3, val));
     var cx = Math.max(-3 + w / 2, Math.min(3 - w / 2, (o[0] + o[1]) / 2));
     var cz = Math.max(-3 + d / 2, Math.min(3 - d / 2, (o[4] + o[5]) / 2));
     var y0 = Math.max(0, Math.min(4 - h, o[2]));
@@ -1495,6 +1680,16 @@
     wireBtn.classList.toggle('active', wireMode);
     drawPreview();
   });
+  if (gridBtn) gridBtn.addEventListener('click', function () {
+    gridMode = !gridMode;
+    gridBtn.classList.toggle('active', gridMode);
+    gridBtn.textContent = gridMode ? '网格：开' : '网格：关';
+    drawPreview();
+    updateStageHint();
+    updateViewHint();
+    toast(gridMode ? '网格已开（5cm）：拖动方块和调厚薄会自动对齐网格' : '网格已关：恢复自由拖动');
+  });
+  function snapGrid5(v) { return Math.round(v / GRID_STEP) * GRID_STEP; }
 
   function doSave() {
     if (!isOwner || !loaded) return;
@@ -1575,33 +1770,43 @@
     ensureVerified(doReset);
   });
 
+  function currentPayloadFromWorking() {
+    var repOut = {};
+    for (var i = 0; i < ORDER.length; i++) {
+      var t = ORDER[i], d = working[t];
+      if (!d || d.custom) continue;
+      if (!REPAIRS[t] && !dirty[t]) continue;
+      var views = [];
+      for (var v = 0; v < 4; v++) views.push(normalizeBoxes(d.views && d.views[v] ? d.views[v] : d.boxes));
+      repOut[t] = { boxes: normalizeBoxes(views[0]), views: views };
+    }
+    var custOut = {};
+    for (var id in CUSTOM) {
+      if (!CUSTOM.hasOwnProperty(id)) continue;
+      var cd = working[id];
+      var parts = normalizeBoxes(cd && cd.views ? cd.views[0] : CUSTOM[id].parts);
+      if (!parts.length) continue;
+      custOut[id] = { name: (cd && cd.name) || CUSTOM[id].name || '自定义家具', parts: parts };
+    }
+    return { version: 1, updatedAt: new Date().toISOString(), repairs: repOut, custom: custOut };
+  }
   exportBtn.addEventListener('click', function () {
     if (!isOwner || !loaded) return;
-    backendFetchRepairs().then(function (res) {
-      var data = (res && res.repairs) || REPAIRS || {};
-      var exportData = {};
-      for (var t in data) {
-        if (!data.hasOwnProperty(t)) continue;
-        var ser = serializeRepairItem(data[t]);
-        if (ser) exportData[t] = ser;
-      }
-      var cro = serializeCustomMap(res && res.custom !== undefined ? res.custom : CUSTOM);
-      if (!Object.keys(exportData).length && !Object.keys(cro).length) { toast('还没有保存任何修复或自定义家具'); return; }
-      var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: exportData, custom: cro }, null, 2);
-      var blob = new Blob([text], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      var d = new Date();
-      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
-      a.href = url;
-      a.download = 'furniture-repairs-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 300);
-      toast('已导出修复包（' + Object.keys(exportData).length + ' 件修复家具、' + Object.keys(cro).length + ' 件自定义家具）');
-    }).catch(function (err) {
-      toast('导出失败：' + (err && err.message ? err.message : '网络错误'));
-    });
+    var payload = currentPayloadFromWorking();
+    var countR = Object.keys(payload.repairs).length, countC = Object.keys(payload.custom).length;
+    if (!countR && !countC) { toast('还没有修复或自定义家具可以导出'); return; }
+    var text = JSON.stringify(payload, null, 2);
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var d = new Date();
+    var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+    a.href = url;
+    a.download = 'furniture-repairs-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 300);
+    toast('已导出 repairs.json（' + countR + ' 件修复家具、' + countC + ' 件自定义家具，含未保存修改）');
   });
 
   importFile.addEventListener('change', function () {
@@ -1668,7 +1873,7 @@
   function applyModeLabels() {
     if (!IS_GITHUB) return;
     if (lockTitle) lockTitle.textContent = '同步到 GitHub（首次需 Token）';
-    if (lockDesc) lockDesc.textContent = '编辑和拖动方块不需要任何验证。只有把修改保存到 GitHub 仓库时，才需要粘贴一次有写权限的 GitHub Token（Fine-grained，仅限该仓库 Contents 读写）。成功后本浏览器会记住，下次点保存直接提交；公共电脑可点右上角「GitHub 已连接」清除 Token。';
+    if (lockDesc) lockDesc.textContent = '编辑和拖动方块不需要任何验证。只有把修改保存到 GitHub 仓库时，才需要粘贴一次有写权限的 GitHub Token（Fine-grained，仅限该仓库 Contents 读写）。成功后本浏览器会记住，下次点保存直接提交；公共电脑可点右上角「GitHub 已连接」清除 Token。不想用 Token 也可以点取消，用下方「导出修复包」下载 repairs.json，去 GitHub 网页打开 repairs.json 粘贴提交（只需登录 GitHub）。';
     pinInput.placeholder = 'GitHub Token';
     try { pinInput.removeAttribute('inputmode'); } catch (e) { /* 忽略 */ }
     if (pinOk) pinOk.textContent = '确认并同步';

@@ -281,12 +281,13 @@
     <div class="stage-tools">
       <button class="stage-btn" id="rotBtn" type="button">旋转视角 90°</button>
       <button class="stage-btn" id="wireBtn" type="button">线稿检查</button>
+      <button class="stage-btn" id="gridBtn" type="button">网格：关</button>
     </div>
     <div class="ro-banner" id="roBanner" hidden>
       <span>只读预览 · 只有管理员可以编辑</span>
       <button id="unlockBtn" type="button">管理员解锁</button>
     </div>
-    <div class="stage-hint" id="stageHint">点方块选中；方向键 ←→ 左右 · ↑↓ 前后 · Shift+↑↓ 上下</div>
+    <div class="stage-hint" id="stageHint">点方块选中；拖方块 / 蓝色箭头移动，拖橙色圆点改厚薄；方向键也可移动</div>
   </section>
 
   <section class="editor">
@@ -410,7 +411,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="github-config.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
