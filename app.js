@@ -356,6 +356,8 @@
   var wireMode = false;
   var gridMode = false;
   var GRID_STEP = 0.05;
+  var previewZoom = 1, previewPanX = 0, previewPanY = 0;
+  var ZOOM_MIN = 0.6, ZOOM_MAX = 4;
 
   /* ================================================================== DOM */
   var $ = function (id) { return document.getElementById(id); };
@@ -405,6 +407,26 @@
   var newFurniOk = $('newFurniOk');
   var newFurniErr = $('newFurniErr');
   var furniModalMode = 'create';
+  var zoomInBtn = $('zoomInBtn');
+  var zoomOutBtn = $('zoomOutBtn');
+  var zoomResetBtn = $('zoomResetBtn');
+  var zoomLabel = $('zoomLabel');
+  var stageEditBar = $('stageEditBar');
+  var stageRotateBtn = $('stageRotateBtn');
+  var stageDupBtn = $('stageDupBtn');
+  var stageColorBtn = $('stageColorBtn');
+  var stageColor = $('stageColor');
+  var aiBtn = $('aiBtn');
+  var aiMask = $('aiMask');
+  var aiPrompt = $('aiPrompt');
+  var aiChips = $('aiChips');
+  var aiCancel = $('aiCancel');
+  var aiOk = $('aiOk');
+  var aiErr = $('aiErr');
+  var appRoot = document.querySelector('.app');
+  var panelToggle = $('panelToggle');
+  var panelToggleText = $('panelToggleText');
+  var PARAMS_COLLAPSED_KEY = 'furni_params_collapsed_v1';
 
   function toast(msg) {
     toastEl.textContent = msg;
@@ -502,6 +524,16 @@
     // 拖动过程中锁定视图缩放 / 偏移，避免方块缩放导致手指和面“打滑”；松手后再自动居中
     if (opts.fixedView && opts.fixedView.sc > 0) {
       sc = opts.fixedView.sc; ox = opts.fixedView.ox; oy = opts.fixedView.oy;
+    } else {
+      // 预览缩放：只放大模型本身（以画布中心缩放），手柄等编辑图标保持固定像素大小
+      var zoomV = (opts.zoom && isFinite(opts.zoom) && opts.zoom > 0) ? opts.zoom : 1;
+      var panXV = Number(opts.panX) || 0, panYV = Number(opts.panY) || 0;
+      if (zoomV !== 1 || panXV || panYV) {
+        var zcx = cssW / 2, zcy = cssH / 2;
+        ox = zcx + (ox - zcx) * zoomV + panXV;
+        oy = zcy + (oy - zcy) * zoomV + panYV;
+        sc = sc * zoomV;
+      }
     }
     function proj(x, y, z) { var r = rawProj(x, y, z); return [ox + r[0] * sc, oy + r[1] * sc]; }
 
@@ -770,7 +802,7 @@
     if (viewHintEl) {
       var fm = FACE_MAP[viewRot];
       var isCustomNow = !!(working[curType] && working[curType].custom);
-      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存') + (gridMode ? ' · 三面网格 5cm 开' : '');
+      viewHintEl.textContent = '当前可见：顶 / ' + shortFace(fm.wx) + ' / ' + shortFace(fm.wz) + (isCustomNow ? ' · 自定义家具各角度通用' : ' · 4 个角度分别保存') + (gridMode ? ' · 三面网格 5cm 开' : '') + (previewZoom !== 1 ? ' · 预览 ' + Math.round(previewZoom * 100) + '%' : '');
     }
     if (viewBar) {
       var chips = viewBar.querySelectorAll('.view-chip');
@@ -804,6 +836,7 @@
   function drawPreview(fixedView) {
     previewInfo = renderModel(viewCanvas, curBoxes(), {
       rot: viewRot, wire: wireMode, grid: gridMode, highlight: expandedBox, handles: isOwner && loaded,
+      zoom: previewZoom, panX: previewPanX, panY: previewPanY,
       lw: 1.65, pad: 0.10, fallbackW: 320, fallbackH: 280,
       fixedView: fixedView || null,
       emptyText: loaded ? '暂无部件' : (IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…')
@@ -820,6 +853,7 @@
   /* ================================================================== 层级计算 / 方向键移动 / 预览拖动 */
   var MOVE_STEP = 0.05;
   var dragState = null;
+  var panDrag = null;
 
   function layerRanks(boxes) {
     var n = boxes.length, ranks = new Array(n), all = n > 0;
@@ -942,15 +976,23 @@
     if (downBtn) downBtn.disabled = !ok || curRank <= 0;
     if (rotatePartBtn) rotatePartBtn.disabled = !ok;
     if (moveDupBtn) moveDupBtn.disabled = !ok;
-    if (moveColor) {
-      moveColor.disabled = !ok;
-      if (ok) {
-        var selNorm = normalizeBoxes([boxes[expandedBox]])[0];
-        if (selNorm) moveColor.value = /^#[0-9a-fA-F]{6}$/.test(selNorm[6]) ? selNorm[6].toLowerCase() : '#d9a474';
-      }
+    if (moveColor) moveColor.disabled = !ok;
+    if (stageRotateBtn) stageRotateBtn.disabled = !ok;
+    if (stageDupBtn) stageDupBtn.disabled = !ok;
+    if (stageColor) stageColor.disabled = !ok;
+    if (stageColorBtn) stageColorBtn.classList.toggle('disabled', !ok);
+    if (ok) {
+      var selNorm = normalizeBoxes([boxes[expandedBox]])[0];
+      var hx = selNorm && /^#[0-9a-fA-F]{6}$/.test(selNorm[6]) ? selNorm[6].toLowerCase() : '#d9a474';
+      if (moveColor) moveColor.value = hx;
+      if (stageColor) stageColor.value = hx;
     }
     var btns = panel.querySelectorAll('.mv-btn');
     for (var i = 0; i < btns.length; i++) btns[i].disabled = !ok;
+    if (stageEditBar) {
+      var sbs = stageEditBar.querySelectorAll('.se-btn[data-move]');
+      for (var j = 0; j < sbs.length; j++) sbs[j].disabled = !ok;
+    }
   }
 
   function rotatePartAt(bi) {
@@ -1071,12 +1113,59 @@
       if (!b) return;
       b[6] = moveColor.value;
       markDirty();
+      if (stageColor) stageColor.value = moveColor.value;
       var part = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
       if (part) {
         var sw = part.querySelector('.swatch');
         if (sw) sw.style.background = moveColor.value;
         var ci = part.querySelector('input[type=color]');
         if (ci) ci.value = moveColor.value;
+      }
+      drawPreview();
+    });
+    // 预览画面上的快捷编辑条（移动 / 旋转 / 复制）
+    if (stageEditBar) {
+      var sHold = null, sRep = null;
+      function stopStageHold() {
+        if (sHold) { clearTimeout(sHold); sHold = null; }
+        if (sRep) { clearInterval(sRep); sRep = null; }
+      }
+      function fireStageMove(btn) { var dir = btn.getAttribute('data-move'); if (dir) moveSelected(dir, MOVE_STEP); }
+      stageEditBar.addEventListener('pointerdown', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('.se-btn[data-move]') : null;
+        if (!btn || btn.disabled) return;
+        ev.preventDefault();
+        stopStageHold();
+        try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+        fireStageMove(btn);
+        sHold = setTimeout(function () {
+          sRep = setInterval(function () { if (btn.disabled) { stopStageHold(); return; } fireStageMove(btn); }, 80);
+        }, 360);
+      });
+      stageEditBar.addEventListener('pointerup', stopStageHold);
+      stageEditBar.addEventListener('pointercancel', stopStageHold);
+      stageEditBar.addEventListener('lostpointercapture', stopStageHold);
+      stageEditBar.addEventListener('click', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('.se-btn[data-move]') : null;
+        if (btn && !btn.disabled && ev.detail === 0) fireStageMove(btn);
+      });
+    }
+    if (stageRotateBtn) stageRotateBtn.addEventListener('click', function () { rotatePartAt(expandedBox); });
+    if (stageDupBtn) stageDupBtn.addEventListener('click', function () { duplicatePartAt(expandedBox); });
+    if (stageColor) stageColor.addEventListener('input', function () {
+      if (!isOwner) return;
+      var boxes = curBoxes();
+      var b = boxes[expandedBox];
+      if (!b) return;
+      b[6] = stageColor.value;
+      markDirty();
+      if (moveColor) moveColor.value = stageColor.value;
+      var part = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
+      if (part) {
+        var sw = part.querySelector('.swatch');
+        if (sw) sw.style.background = stageColor.value;
+        var ci = part.querySelector('input[type=color]');
+        if (ci) ci.value = stageColor.value;
       }
       drawPreview();
     });
@@ -1118,7 +1207,22 @@
     return null;
   }
 
+  viewCanvas.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    var f = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
+    setPreviewZoom(previewZoom * f);
+  }, { passive: false });
+  viewCanvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
   viewCanvas.addEventListener('pointerdown', function (ev) {
+    if (ev.button === 1 || ev.button === 2) {
+      // 鼠标中键 / 右键拖动 = 平移缩放后的预览画面
+      ev.preventDefault();
+      panDrag = { startX: ev.clientX, startY: ev.clientY, origX: previewPanX, origY: previewPanY, pointerId: ev.pointerId };
+      try { viewCanvas.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      viewCanvas.style.cursor = 'grabbing';
+      return;
+    }
     if (!isOwner || !loaded) return;
     if (ev.button != null && ev.button !== 0) return;
     if (!previewInfo || !previewInfo.sc) return;
@@ -1167,6 +1271,13 @@
   });
 
   viewCanvas.addEventListener('pointermove', function (ev) {
+    if (panDrag) {
+      previewPanX = panDrag.origX + (ev.clientX - panDrag.startX);
+      previewPanY = panDrag.origY + (ev.clientY - panDrag.startY);
+      drawPreview();
+      ev.preventDefault();
+      return;
+    }
     if (!dragState) {
       if (isOwner && loaded && previewInfo) {
         var hp = canvasPoint(ev);
@@ -1221,7 +1332,9 @@
       hint = '调整高度 / 厚度 → ' + fmtNum(ny1 - o[2]) + ' m';
     } else if (dragState.mode === 'resizeWx' || dragState.mode === 'resizeWz') {
       var f = dragState.mode === 'resizeWx' ? FACE_MAP[viewRot].wx : FACE_MAP[viewRot].wz;
-      var vv = f.axis === 0 ? vX : vZ;
+      // 手柄 wx 永远在“当前视角的 +X 面”（屏幕右下方向），wz 在“当前视角的 +Z 面”（屏幕左下方向）；
+      // 不能按本地坐标轴选 vX / vZ，否则视角转到 90°/270° 时拖动方向会反过来
+      var vv = dragState.mode === 'resizeWx' ? vX : vZ;
       var a = (dx * vv[0] + dy * vv[1]) / (vv[0] * vv[0] + vv[1] * vv[1]);
       if (f.axis === 0) {
         if (f.side === 1) {
@@ -1265,9 +1378,17 @@
       updateStageHint();
     }
   }
+  function endPan(ev) {
+    if (!panDrag) return;
+    try { if (ev && ev.pointerId != null) viewCanvas.releasePointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+    panDrag = null;
+    viewCanvas.style.cursor = 'default';
+  }
+  viewCanvas.addEventListener('pointerup', endPan);
+  viewCanvas.addEventListener('pointercancel', endPan);
   viewCanvas.addEventListener('pointerup', endDrag);
   viewCanvas.addEventListener('pointercancel', endDrag);
-  viewCanvas.addEventListener('pointerleave', function () { if (!dragState) viewCanvas.style.cursor = 'default'; });
+  viewCanvas.addEventListener('pointerleave', function () { if (!dragState && !panDrag) viewCanvas.style.cursor = 'default'; });
 
   /* ================================================================== 界面渲染 */
   function fmtNum(v) {
@@ -1748,6 +1869,39 @@
     toast(gridMode ? '网格已开（5cm）：拖动方块和调厚薄会自动对齐网格' : '网格已关：恢复自由拖动');
   });
   function snapGrid5(v) { return Math.round(v / GRID_STEP) * GRID_STEP; }
+  function clampPreviewZoom(z) { return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)); }
+  function updateZoomUI() { if (zoomLabel) zoomLabel.textContent = Math.round(previewZoom * 100) + '%'; }
+  function setPreviewZoom(z, resetPan) {
+    previewZoom = clampPreviewZoom(z);
+    if (resetPan) { previewPanX = 0; previewPanY = 0; }
+    updateZoomUI();
+    drawPreview();
+    updateViewHint();
+  }
+  if (zoomInBtn) zoomInBtn.addEventListener('click', function () { setPreviewZoom(previewZoom * 1.25); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function () { setPreviewZoom(previewZoom / 1.25); });
+  if (zoomResetBtn) zoomResetBtn.addEventListener('click', function () { setPreviewZoom(1, true); });
+
+  function setParamsCollapsed(collapsed, persist) {
+    if (!appRoot) return;
+    appRoot.classList.toggle('params-collapsed', collapsed);
+    if (panelToggleText) panelToggleText.textContent = collapsed ? '展开参数面板 ▾' : '收起参数面板 ▴';
+    if (panelToggle) panelToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    if (persist !== false) {
+      try { localStorage.setItem(PARAMS_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    }
+    setTimeout(function () { drawPreview(); }, 60);
+  }
+  function toggleParamsPanel() {
+    setParamsCollapsed(!(appRoot && appRoot.classList.contains('params-collapsed')));
+  }
+  if (panelToggle) {
+    panelToggle.addEventListener('click', toggleParamsPanel);
+    panelToggle.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleParamsPanel(); }
+    });
+  }
+  try { if (localStorage.getItem(PARAMS_COLLAPSED_KEY) === '1') setParamsCollapsed(true, false); } catch (e) { /* 忽略 */ }
 
   function doSave() {
     if (!isOwner || !loaded) return;
@@ -1926,6 +2080,427 @@
     };
     reader.readAsText(f);
   });
+
+  /* ================================================================== AI 生成家具（内置本地智能拼装，不需要联网 / API Key） */
+  var AI_COLORS = [
+    ['奶油', '#f6e5c9'], ['米白', '#fbf3e4'], ['米色', '#f3e3c8'], ['白色', '#fbf3e4'], ['原木', '#d9a474'],
+    ['木色', '#d9a474'], ['木头', '#d9a474'], ['浅木', '#e6c39a'], ['棕色', '#c98f6b'], ['咖啡', '#8a6a52'],
+    ['粉色', '#f2b6c1'], ['粉红', '#f2b6c1'], ['红色', '#e9826d'], ['橙色', '#eaa25c'], ['黄色', '#f3d27a'],
+    ['绿色', '#8fc1a8'], ['薄荷', '#7ab8b0'], ['蓝色', '#8fc1d4'], ['天蓝', '#8fc1d4'], ['紫色', '#b79ad6'],
+    ['灰色', '#b8b8b2'], ['黑色', '#5b514a'], ['粉', '#f2b6c1'], ['红', '#e9826d'], ['橙', '#eaa25c'],
+    ['黄', '#f3d27a'], ['绿', '#8fc1a8'], ['蓝', '#8fc1d4'], ['紫', '#b79ad6'], ['灰', '#b8b8b2'],
+    ['白', '#fbf3e4'], ['黑', '#5b514a']
+  ];
+  var AI_DEFAULTS = {
+    table: { w: 1.0, d: 0.6, h: 0.75, color: '#d9a474' },
+    coffee: { w: 0.9, d: 0.5, h: 0.42, color: '#d9a474' },
+    desk: { w: 1.1, d: 0.6, h: 0.75, color: '#d9a474' },
+    chair: { w: 0.55, d: 0.55, h: 0.85, color: '#e58d74' },
+    stool: { w: 0.4, d: 0.4, h: 0.45, color: '#d9a474' },
+    sofa: { w: 1.35, d: 0.78, h: 0.82, color: '#e58d74' },
+    bed: { w: 1.45, d: 2.0, h: 0.95, color: '#d9a474' },
+    wardrobe: { w: 1.1, d: 0.55, h: 1.95, color: '#f6e5c9' },
+    bookshelf: { w: 0.9, d: 0.34, h: 1.55, color: '#d9a474' },
+    cabinet: { w: 0.8, d: 0.42, h: 0.75, color: '#f6e5c9' },
+    lamp: { w: 0.4, d: 0.4, h: 1.5, color: '#f3d27a' },
+    plant: { w: 0.46, d: 0.46, h: 1.1, color: '#7ab8b0' },
+    bathtub: { w: 1.5, d: 0.75, h: 0.58, color: '#fbf3e4' },
+    toilet: { w: 0.44, d: 0.66, h: 0.78, color: '#fbf3e4' },
+    vanity: { w: 0.8, d: 0.48, h: 0.85, color: '#f6e5c9' },
+    fridge: { w: 0.72, d: 0.68, h: 1.8, color: '#eef3ef' },
+    tv: { w: 1.1, d: 0.16, h: 0.72, color: '#4f5b62' }
+  };
+  function aiClamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function toneHex(hex, f) {
+    var h = String(hex || '#cccccc').replace('#', '');
+    if (h.length !== 6) h = 'cccccc';
+    function c2(n) { return Math.max(0, Math.min(255, Math.round(n * f))).toString(16); }
+    function pad(s) { return s.length < 2 ? '0' + s : s; }
+    return '#' + pad(c2(parseInt(h.substr(0, 2), 16))) + pad(c2(parseInt(h.substr(2, 2), 16))) + pad(c2(parseInt(h.substr(4, 2), 16)));
+  }
+  function cnNum(str) {
+    var s = String(str || '').trim();
+    if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+    var map = { '零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    if (s === '十') return 10;
+    if (s.length === 1) return map[s] != null ? map[s] : NaN;
+    if (s[0] === '十') return 10 + (map[s[1]] || 0);
+    if (s[1] === '十') return (map[s[0]] || 0) * 10 + (s[2] ? (map[s[2]] || 0) : 0);
+    return NaN;
+  }
+  function aiNormMeasure(v, unit) {
+    var n = parseFloat(v);
+    if (!isFinite(n)) return null;
+    if (unit) { if (/cm|厘米/i.test(unit)) n = n / 100; }
+    else if (n > 10) n = n / 100;
+    return n;
+  }
+  function aiFindMeasure(text, words) {
+    var w = words.join('|');
+    var re1 = new RegExp('(?:' + w + ')[^0-9]{0,5}(\\d+(?:\\.\\d+)?)\\s*(cm|厘米|m|米)?', 'i');
+    var m = text.match(re1);
+    if (m) return aiNormMeasure(m[1], m[2]);
+    var re2 = new RegExp('(\\d+(?:\\.\\d+)?)\\s*(cm|厘米|m|米)?\\s*(?:' + w + ')', 'i');
+    m = text.match(re2);
+    if (m) return aiNormMeasure(m[1], m[2]);
+    return null;
+  }
+  function parseAiPrompt(rawText) {
+    var text = String(rawText || '').trim();
+    var out = { text: text, colors: [], colorWord: '', w: null, d: null, h: null, legCount: null, isRound: false, type: 'table' };
+    var hexes = text.match(/#[0-9a-fA-F]{6}/g) || [];
+    for (var hi = 0; hi < hexes.length; hi++) {
+      var hx = hexes[hi].toLowerCase();
+      if (out.colors.indexOf(hx) < 0) out.colors.push(hx);
+    }
+    var found = [];
+    for (var i = 0; i < AI_COLORS.length; i++) {
+      var idx = text.indexOf(AI_COLORS[i][0]);
+      if (idx >= 0) found.push({ idx: idx, len: AI_COLORS[i][0].length, hex: AI_COLORS[i][1], word: AI_COLORS[i][0] });
+    }
+    found.sort(function (a, b) { return a.idx - b.idx || b.len - a.len; });
+    for (var j = 0; j < found.length; j++) {
+      if (out.colors.indexOf(found[j].hex) < 0) out.colors.push(found[j].hex);
+      if (!out.colorWord && found[j].word.length >= 2) out.colorWord = found[j].word;
+    }
+    if (!out.colorWord && found.length) out.colorWord = found[0].word;
+    out.w = aiFindMeasure(text, ['宽度', '宽', '左右']);
+    out.d = aiFindMeasure(text, ['深度', '深', '前后']);
+    out.h = aiFindMeasure(text, ['高度', '高']);
+    var len = aiFindMeasure(text, ['长度', '长']);
+    if (out.w == null && len != null) out.w = len;
+    var lm = text.match(/([0-9]+|[一二两三四五六七八九十]+)\s*(?:条|根|个|只|支)?\s*[^0-9，,。\s]{0,4}?(?:腿|脚)/);
+    if (lm) {
+      var ln = cnNum(lm[1]);
+      if (isFinite(ln) && ln >= 1 && ln <= 8) out.legCount = Math.round(ln);
+    }
+    var rules = [
+      ['coffee', /茶几/], ['desk', /书桌|电脑桌|办公桌|写字台/], ['table', /餐桌|桌子|圆桌|方桌|桌/],
+      ['stool', /凳子|圆凳|方凳|吧台凳|凳/], ['chair', /椅子|座椅|餐椅|单人椅|椅/], ['sofa', /沙发/],
+      ['bed', /床/], ['wardrobe', /衣柜|衣橱/], ['bookshelf', /书架|书柜|置物架|架子/],
+      ['cabinet', /电视柜|床头柜|边柜|橱柜|柜子|柜/], ['lamp', /落地灯|台灯|壁灯|灯/],
+      ['plant', /绿植|植物|盆栽|花盆|花瓶|花/], ['bathtub', /浴缸/], ['toilet', /马桶|坐便/],
+      ['vanity', /洗手台|洗脸台/], ['fridge', /冰箱/], ['tv', /电视/]
+    ];
+    for (var k = 0; k < rules.length; k++) if (rules[k][1].test(text)) { out.type = rules[k][0]; break; }
+    var noCyl = text.replace(/圆柱|圆腿|圆脚/g, '');
+    out.isRound = /圆桌|圆凳|圆茶几|圆形|圆面|圆盘|圆几|圆沙发|圆床|圆桌面/.test(noCyl) ||
+      (out.type === 'stool' && !/方凳|方/.test(noCyl)) || (out.type === 'coffee' && /圆/.test(noCyl));
+    return out;
+  }
+
+  function generateAiFurniture(rawText) {
+    var p = parseAiPrompt(rawText);
+    var text = p.text;
+    if (!text) return null;
+    var def = AI_DEFAULTS[p.type] || AI_DEFAULTS.table;
+    var w = aiClamp(p.w != null ? p.w : def.w, 0.2, 2.2);
+    var d = aiClamp(p.d != null ? p.d : def.d, 0.2, 2.2);
+    var h = aiClamp(p.h != null ? p.h : def.h, 0.12, 2.6);
+    if (p.type === 'sofa' && p.w == null) {
+      if (/单人/.test(text)) w = 0.9;
+      else if (/三人/.test(text)) w = 2.1;
+      else if (/双人/.test(text)) w = 1.5;
+    }
+    if (p.type === 'bed' && p.w == null) {
+      if (/单人/.test(text)) w = 1.0;
+      else if (/双人/.test(text)) w = 1.6;
+    }
+    if (p.isRound && p.d == null && p.w != null) d = aiClamp(w, 0.2, 2.2);
+    var main = p.colors[0] || def.color || '#d9a474';
+    var second = p.colors[1] || null;
+    var third = p.colors[2] || null;
+    var legColor = toneHex(main, 0.82);
+    var decoColor = third || second || '#8fc1b8';
+    var legCyl = /圆柱|圆腿|圆脚|金属腿|细腿/.test(text);
+    var parts = [];
+    function P(shape, x0, x1, y0, y1, z0, z1, color) {
+      var ax0 = aiClamp(Math.min(x0, x1), -2.4, 2.4), ax1 = aiClamp(Math.max(x0, x1), -2.4, 2.4);
+      var ay0 = aiClamp(Math.min(y0, y1), 0, 3.2), ay1 = aiClamp(Math.max(y0, y1), 0, 3.2);
+      var az0 = aiClamp(Math.min(z0, z1), -2.4, 2.4), az1 = aiClamp(Math.max(z0, z1), -2.4, 2.4);
+      if (ax1 - ax0 < 0.01 || az1 - az0 < 0.01 || ay1 - ay0 < 0.01) return;
+      var row = [round3(ax0), round3(ax1), round3(ay0), round3(ay1), round3(az0), round3(az1), color, 0];
+      if (shape === 1 || shape === 2) row.push(shape);
+      parts.push(row);
+    }
+    function addLegs(count, spanW, spanD, y0, y1, size, shapeCode, color) {
+      count = Math.max(1, Math.min(8, Math.round(count) || 4));
+      if (count === 1) { P(shapeCode, -size * 1.5, size * 1.5, y0, y1, -size * 1.5, size * 1.5, color); return; }
+      var pts = [];
+      if (count === 4) pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      else if (count === 2) pts = [[-1, 0], [1, 0]];
+      else if (count === 3) pts = [[0, -1], [-0.9, 0.6], [0.9, 0.6]];
+      else {
+        for (var i = 0; i < count; i++) {
+          var ang = i / count * Math.PI * 2 + Math.PI / 4;
+          pts.push([Math.cos(ang), Math.sin(ang)]);
+        }
+      }
+      var hx = Math.max(0.02, spanW / 2 - size * 0.9), hz = Math.max(0.02, spanD / 2 - size * 0.9);
+      for (var j = 0; j < pts.length; j++) {
+        P(shapeCode, pts[j][0] * hx - size / 2, pts[j][0] * hx + size / 2, y0, y1, pts[j][1] * hz - size / 2, pts[j][1] * hz + size / 2, color);
+      }
+    }
+
+    if (p.type === 'table' || p.type === 'desk' || p.type === 'coffee') {
+      var topT = Math.max(0.03, Math.min(0.08, h * 0.12));
+      var topY = Math.max(topT + 0.05, h - topT);
+      var legShape = (legCyl || p.isRound) ? 1 : 0;
+      var legSize = Math.max(0.04, Math.min(0.09, Math.min(w, d) * (legCyl ? 0.11 : 0.09)));
+      if (p.isRound && p.legCount == null && p.type !== 'coffee' && p.type !== 'desk') {
+        var pr = Math.max(0.04, Math.min(0.09, Math.min(w, d) * 0.1));
+        P(1, -pr, pr, 0.04, topY, -pr, pr, legColor);
+        var br = Math.max(0.12, Math.min(w, d) * 0.28);
+        P(1, -br, br, 0, 0.04, -br, br, legColor);
+      } else {
+        addLegs(p.legCount || 4, w, d, 0, topY, legSize, legShape, legColor);
+      }
+      if (p.isRound) P(1, -w / 2, w / 2, topY, h, -d / 2, d / 2, main);
+      else P(0, -w / 2, w / 2, topY, h, -d / 2, d / 2, main);
+      if (p.type === 'desk') {
+        if (/抽屉/.test(text)) {
+          P(0, -w * 0.34, w * 0.34, topY - 0.14, topY - 0.02, -d / 2 + 0.04, d / 2 - 0.04, toneHex(main, 0.92));
+          P(1, -0.03, 0.03, topY - 0.095, topY - 0.065, d / 2 - 0.06, d / 2 - 0.02, '#edb95e');
+        } else {
+          P(0, -w / 2 + 0.05, w / 2 - 0.05, topY - 0.07, topY, -d / 2 + 0.04, d / 2 - 0.04, toneHex(main, 0.92));
+        }
+      } else if (!p.isRound) {
+        P(0, -w / 2 + 0.05, w / 2 - 0.05, topY - 0.06, topY, -d / 2 + 0.05, d / 2 - 0.05, toneHex(main, 0.94));
+      }
+      if (/花瓶|花|植物|盆栽/.test(text)) {
+        var vr = Math.max(0.04, Math.min(0.08, Math.min(w, d) * 0.08));
+        var vh = Math.max(0.12, Math.min(0.22, h * 0.3));
+        P(1, -vr, vr, h, h + vh, -vr, vr, decoColor);
+        P(2, -vr * 1.25, vr * 1.25, h + vh, h + vh + vr * 2.4, -vr * 1.25, vr * 1.25, '#7ab8b0');
+        P(2, -vr * 2.0, -vr * 0.1, h + vh + vr * 0.6, h + vh + vr * 2.4, -vr * 1.4, vr * 0.6, '#8fc1a8');
+      }
+      if (/台灯|灯/.test(text)) {
+        var lx = w * 0.28, lr = Math.min(0.07, w * 0.1), lampH = Math.min(0.32, Math.max(0.2, h * 0.4));
+        P(1, lx - lr, lx + lr, h, h + 0.03, -lr, lr, '#c98f6b');
+        P(1, lx - 0.015, lx + 0.015, h + 0.03, h + lampH - 0.1, -0.015, 0.015, '#c98f6b');
+        P(1, lx - lr * 1.7, lx + lr * 1.7, h + lampH - 0.12, h + lampH, -lr * 1.7, lr * 1.7, '#f6e5c9');
+      }
+      if (/书/.test(text)) {
+        var bw = Math.max(0.14, w * 0.24), bd = Math.max(0.14, d * 0.36);
+        P(0, -w * 0.46, -w * 0.46 + bw, h, h + 0.035, d * 0.08, d * 0.08 + bd, '#7ab8b0');
+        P(0, -w * 0.46 + 0.02, -w * 0.46 + bw, h + 0.035, h + 0.07, d * 0.08 + 0.01, d * 0.08 + bd, '#ea9480');
+      }
+      if (/杯/.test(text)) {
+        var cx2 = w * 0.18, cr = 0.035;
+        P(1, cx2 - cr, cx2 + cr, h, h + 0.09, -d * 0.2 - cr, -d * 0.2 + cr, '#fbf3e4');
+      }
+      if (/电脑|显示器/.test(text)) {
+        var sw = Math.min(w * 0.55, 0.62), sh = 0.32;
+        P(0, -sw / 2, sw / 2, h, h + 0.02, -0.06, 0.06, '#5b514a');
+        P(1, -0.02, 0.02, h + 0.02, h + 0.12, -0.03, 0.03, '#5b514a');
+        P(0, -sw / 2, sw / 2, h + 0.12, h + 0.12 + sh, -0.005, 0.035, '#4f5b62');
+        P(0, -sw / 2 + 0.02, sw / 2 - 0.02, h + 0.14, h + 0.1 + sh, 0.035, 0.045, '#bfe0e8');
+      }
+    } else if (p.type === 'chair') {
+      var seatH = Math.min(h - 0.12, Math.max(0.32, h * 0.52));
+      var seatT = 0.06;
+      if (p.isRound) P(1, -w / 2, w / 2, seatH - seatT, seatH, -d / 2, d / 2, main);
+      else P(0, -w / 2, w / 2, seatH - seatT, seatH, -d / 2, d / 2, main);
+      var cLegSize = Math.max(0.035, Math.min(0.06, Math.min(w, d) * 0.09));
+      addLegs(p.legCount || 4, w, d, 0, seatH - seatT, cLegSize, (legCyl || p.isRound) ? 1 : 0, legColor);
+      var bt = Math.max(0.04, Math.min(0.08, d * 0.13));
+      P(0, -w * 0.44, w * 0.44, seatH, Math.max(seatH + 0.12, h), -d / 2, -d / 2 + bt, second || main);
+      if (/扶手/.test(text)) {
+        var aw = Math.max(0.04, Math.min(0.07, w * 0.1));
+        var armH = Math.min(h, seatH + 0.22);
+        P(0, -w / 2, -w / 2 + aw, seatH, armH, -d / 2 + 0.02, d / 2 - 0.04, main);
+        P(0, w / 2 - aw, w / 2, seatH, armH, -d / 2 + 0.02, d / 2 - 0.04, main);
+      }
+      if (/垫|软/.test(text)) {
+        P(0, -w / 2 + 0.04, w / 2 - 0.04, seatH, seatH + 0.04, -d / 2 + 0.04, d / 2 - 0.04, second || toneHex(main, 1.08));
+      }
+    } else if (p.type === 'stool') {
+      var sT = Math.max(0.035, Math.min(0.06, h * 0.13));
+      var sY = h - sT;
+      if (p.isRound) P(1, -w / 2, w / 2, sY, h, -d / 2, d / 2, main);
+      else P(0, -w / 2, w / 2, sY, h, -d / 2, d / 2, main);
+      addLegs(p.legCount || 3, w, d, 0, sY, Math.max(0.035, Math.min(0.06, Math.min(w, d) * 0.11)), (legCyl || p.isRound) ? 1 : 0, legColor);
+    } else if (p.type === 'sofa') {
+      var sLegH = 0.1;
+      addLegs(p.legCount || 4, w * 0.86, d * 0.8, 0, sLegH, 0.055, 1, legColor);
+      var baseH = Math.min(Math.max(0.24, h * 0.52), h - 0.18);
+      P(0, -w / 2, w / 2, sLegH, baseH, -d / 2, d / 2, main);
+      var backT = Math.max(0.12, Math.min(0.2, d * 0.22));
+      P(0, -w / 2, w / 2, sLegH, Math.max(baseH + 0.15, h), -d / 2, -d / 2 + backT, main);
+      var armW = Math.max(0.1, Math.min(0.18, w * 0.14));
+      var armH = Math.min(h - 0.04, baseH + 0.22);
+      P(0, -w / 2, -w / 2 + armW, sLegH, armH, -d / 2, d / 2, toneHex(main, 0.94));
+      P(0, w / 2 - armW, w / 2, sLegH, armH, -d / 2, d / 2, toneHex(main, 0.94));
+      var ix0 = -w / 2 + armW + 0.02, ix1 = w / 2 - armW - 0.02;
+      var cushColor = second || toneHex(main, 1.1);
+      var nCush = w > 1.15 ? 2 : 1;
+      for (var ci = 0; ci < nCush; ci++) {
+        var cx0 = ix0 + (ix1 - ix0) * ci / nCush + 0.015, cx1 = ix0 + (ix1 - ix0) * (ci + 1) / nCush - 0.015;
+        P(0, cx0, cx1, baseH, baseH + 0.09, -d / 2 + backT + 0.02, d / 2 - 0.03, cushColor);
+        P(0, cx0, cx1, baseH + 0.09, Math.max(baseH + 0.25, h - 0.03), -d / 2 + backT - 0.02, -d / 2 + backT + 0.08, cushColor);
+      }
+      if (/抱枕|枕头/.test(text)) P(2, -w * 0.28, -w * 0.05, baseH + 0.09, baseH + 0.3, d * 0.02, d * 0.25, third || '#f6e5c9');
+    } else if (p.type === 'bed') {
+      var fH = Math.min(0.32, Math.max(0.2, h * 0.3));
+      P(0, -w / 2, w / 2, 0, fH, -d / 2, d / 2, main);
+      var headT = Math.max(0.06, Math.min(0.1, d * 0.06));
+      P(0, -w / 2, w / 2, fH, h, -d / 2, -d / 2 + headT, toneHex(main, 0.92));
+      var matT = 0.16;
+      P(0, -w / 2 + 0.05, w / 2 - 0.05, fH, fH + matT, -d / 2 + headT + 0.01, d / 2 - 0.04, second || '#fbf3e4');
+      var blanketColor = third || (second && second !== '#fbf3e4' ? toneHex(second, 0.8) : '#ea9480');
+      P(0, -w / 2 + 0.055, w / 2 - 0.055, fH + matT, fH + matT + 0.07, -d * 0.06, d / 2 - 0.045, blanketColor);
+      var nPillow = w < 1.1 ? 1 : 2;
+      var pz0 = -d / 2 + headT + 0.05, pz1 = Math.min(-d * 0.1, pz0 + 0.36);
+      for (var pi = 0; pi < nPillow; pi++) {
+        var pw = (w - 0.16) / nPillow;
+        var px0 = -w / 2 + 0.08 + pi * pw + 0.02, px1 = px0 + pw - 0.04;
+        P(0, px0, px1, fH + matT, fH + matT + 0.1, pz0, pz1, '#fffdf8');
+      }
+    } else if (p.type === 'wardrobe' || p.type === 'cabinet' || p.type === 'bookshelf' || p.type === 'fridge' || p.type === 'vanity') {
+      var baseH2 = (p.type === 'wardrobe' || p.type === 'fridge') ? 0.04 : 0.08;
+      if (p.type === 'wardrobe' || p.type === 'cabinet' || p.type === 'vanity' || p.type === 'bookshelf') {
+        addLegs(4, w * 0.9, d * 0.85, 0, baseH2, 0.05, 1, legColor);
+      }
+      P(0, -w / 2, w / 2, baseH2, h, -d / 2, d / 2, main);
+      var fz = d / 2;
+      if (p.type === 'fridge') {
+        P(0, -w / 2 + 0.015, w / 2 - 0.015, h * 0.62, h - 0.02, fz - 0.005, fz + 0.025, second || '#eef3ef');
+        P(0, -w / 2 + 0.015, w / 2 - 0.015, baseH2 + 0.02, h * 0.6, fz - 0.005, fz + 0.025, second || '#eef3ef');
+        P(1, -w * 0.25, -w * 0.25 + 0.045, h * 0.66, h * 0.82, fz + 0.02, fz + 0.06, '#c9d4cf');
+        P(1, -w * 0.25, -w * 0.25 + 0.045, h * 0.45, h * 0.6, fz + 0.02, fz + 0.06, '#c9d4cf');
+      } else if (p.type === 'bookshelf') {
+        var nShelf = 4;
+        for (var si = 1; si <= nShelf; si++) {
+          var sy = baseH2 + (h - baseH2) * si / nShelf;
+          P(0, -w / 2 + 0.04, w / 2 - 0.04, sy - 0.03, sy + 0.02, -d / 2 + 0.03, d / 2 + 0.012, toneHex(main, 0.9));
+        }
+        var bookCols = ['#ea9480', '#7ab8b0', '#f3b55c', '#8fc1d4'];
+        for (var lv = 0; lv < 3; lv++) {
+          var shelfTop = baseH2 + (h - baseH2) * lv / nShelf;
+          for (var bi = 0; bi < 4; bi++) {
+            var bw2 = 0.05 + (bi % 2) * 0.015, bh2 = 0.15 + (bi % 3) * 0.025;
+            var bx0 = -w / 2 + 0.1 + bi * (w - 0.22) / 4.3;
+            P(0, bx0, bx0 + bw2, shelfTop, shelfTop + bh2, -d / 2 + 0.07, d / 2 - 0.03, bookCols[(bi + lv) % 4]);
+          }
+        }
+      } else if (p.type === 'wardrobe') {
+        P(0, -w / 2 + 0.025, -0.01, baseH2 + 0.03, h - 0.03, fz - 0.006, fz + 0.025, second || '#7ab8b0');
+        P(0, 0.01, w / 2 - 0.025, baseH2 + 0.03, h - 0.03, fz - 0.006, fz + 0.025, second || '#7ab8b0');
+        P(1, -0.06, -0.03, h * 0.45, h * 0.55, fz + 0.02, fz + 0.055, '#edb95e');
+        P(1, 0.03, 0.06, h * 0.45, h * 0.55, fz + 0.02, fz + 0.055, '#edb95e');
+      } else {
+        var rows = 2;
+        for (var ri = 0; ri < rows; ri++) {
+          var ry0 = baseH2 + 0.04 + (h - baseH2 - 0.08) * ri / rows + 0.015;
+          var ry1 = baseH2 + 0.04 + (h - baseH2 - 0.08) * (ri + 1) / rows - 0.015;
+          P(0, -w / 2 + 0.035, w / 2 - 0.035, ry0, ry1, fz - 0.006, fz + 0.025, second || toneHex(main, 0.9));
+          P(1, -0.03, 0.03, (ry0 + ry1) / 2 - 0.02, (ry0 + ry1) / 2 + 0.02, fz + 0.02, fz + 0.06, '#edb95e');
+        }
+        if (p.type === 'vanity') {
+          P(1, -w * 0.22, w * 0.22, h, h + 0.07, -d * 0.2, d * 0.2, '#fbf3e4');
+          P(1, -0.02, 0.02, h + 0.05, h + 0.18, -0.02, 0.02, '#c9d4cf');
+          P(0, -w * 0.3, w * 0.3, h + 0.18, h + 0.72, -d * 0.34, -d * 0.3, '#bfe0e8');
+        }
+      }
+    } else if (p.type === 'lamp') {
+      var lbr = Math.max(0.1, Math.min(w * 0.45, 0.22));
+      P(1, -lbr, lbr, 0, 0.05, -lbr, lbr, legColor);
+      P(1, -0.025, 0.025, 0.05, Math.max(0.2, h - 0.28), -0.025, 0.025, legColor);
+      var shadeR = Math.max(0.12, w * 0.55);
+      var shadeH = Math.max(0.18, Math.min(0.34, h * 0.24));
+      P(1, -shadeR, shadeR, h - shadeH, h, -shadeR, shadeR, second || '#f6e5c9');
+    } else if (p.type === 'plant') {
+      var potH = Math.max(0.16, Math.min(0.32, h * 0.35));
+      var potR = Math.max(0.1, Math.min(w * 0.45, 0.22));
+      P(1, -potR, potR, 0, potH, -potR, potR, second || '#d9a474');
+      var trunkH = Math.max(0.2, h - potH - 0.15);
+      P(1, -0.025, 0.025, potH, potH + trunkH, -0.025, 0.025, '#8a6a52');
+      var leafR = Math.max(0.12, Math.min(w * 0.36, 0.22));
+      var leafTop = potH + trunkH;
+      var leafCols = [main, toneHex(main, 0.86), second || '#8fc1a8'];
+      var leafOff = [[0, 0, 0.1], [-0.18, 0.04, -0.06], [0.18, 0.02, -0.05], [0.03, 0.16, 0.16], [-0.05, 0.1, -0.18]];
+      for (var li = 0; li < leafOff.length; li++) {
+        var lx2 = leafOff[li][0], ly2 = leafTop + leafOff[li][1] + 0.02, lz2 = leafOff[li][2];
+        var lr = leafR * (0.82 + (li % 2) * 0.18);
+        P(2, lx2 - lr, lx2 + lr, ly2, ly2 + lr * 1.7, lz2 - lr, lz2 + lr, leafCols[li % leafCols.length]);
+      }
+    } else if (p.type === 'bathtub') {
+      var tbLeg = 0.08;
+      addLegs(4, w * 0.86, d * 0.8, 0, tbLeg, 0.06, 1, legColor);
+      P(0, -w / 2, w / 2, tbLeg, h, -d / 2, d / 2, main);
+      P(0, -w / 2 + 0.07, w / 2 - 0.07, h - 0.02, h + 0.015, -d / 2 + 0.07, d / 2 - 0.07, '#bfe3ea');
+    } else if (p.type === 'toilet') {
+      P(0, -w * 0.34, w * 0.34, 0, 0.36, -d * 0.28, d * 0.22, main);
+      P(1, -w / 2, w / 2, 0.36, 0.42, -d * 0.26, d * 0.22, second || '#fffdf8');
+      P(0, -w * 0.42, w * 0.42, 0.42, h, -d / 2, -d * 0.22, main);
+    } else if (p.type === 'tv') {
+      P(1, -w * 0.3, w * 0.3, 0, 0.04, -d * 0.5, d * 1.2, legColor);
+      P(1, -0.025, 0.025, 0.04, 0.18, -0.025, 0.025, legColor);
+      P(0, -w / 2, w / 2, 0.18, h, -0.04, 0.04, '#4f5b62');
+      P(0, -w / 2 + 0.04, w / 2 - 0.04, 0.22, h - 0.04, 0.04, 0.05, '#bfe0e8');
+    } else {
+      P(0, -w / 2, w / 2, h * 0.88, h, -d / 2, d / 2, main);
+      addLegs(4, w, d, 0, h * 0.88, 0.06, 0, legColor);
+    }
+
+    if (!parts.length) P(0, -0.25, 0.25, 0, 0.4, -0.25, 0.25, main);
+    var norm = [];
+    for (var ii = 0; ii < parts.length && ii < 80; ii++) {
+      var nb = normalizeBoxes([parts[ii]])[0];
+      if (!nb) continue;
+      if (nb.length < 8) nb.push(0);
+      nb[7] = norm.length;
+      norm.push(nb);
+    }
+    var typeNames = {
+      table: p.isRound ? '小圆桌' : '小桌子', coffee: '茶几', desk: '书桌', chair: '椅子', stool: '小凳子',
+      sofa: '沙发', bed: '床', wardrobe: '衣柜', bookshelf: '书架', cabinet: '小柜子', lamp: '落地灯',
+      plant: '盆栽', bathtub: '浴缸', toilet: '马桶', vanity: '洗手台', fridge: '冰箱', tv: '电视'
+    };
+    var nm = (p.colorWord || '') + (typeNames[p.type] || '自定义家具');
+    if (nm.length > 20) nm = nm.slice(0, 20);
+    return { name: nm, parts: norm };
+  }
+
+  function openAiModal() {
+    if (!isOwner || !loaded) return;
+    if (aiErr) aiErr.textContent = '';
+    if (aiPrompt) aiPrompt.value = '';
+    if (aiMask) aiMask.hidden = false;
+    setTimeout(function () { try { aiPrompt.focus(); } catch (e) { /* 忽略 */ } }, 30);
+  }
+  function closeAiModal() { if (aiMask) aiMask.hidden = true; }
+  function submitAiGenerate() {
+    if (!isOwner || !loaded) return;
+    var txt = String(aiPrompt && aiPrompt.value || '').trim();
+    if (!txt) { if (aiErr) aiErr.textContent = '请输入你想要的家具描述，例如：奶油色小圆桌，四条圆柱腿'; return; }
+    var gen = null;
+    try { gen = generateAiFurniture(txt); } catch (e) { gen = null; }
+    if (!gen || !gen.parts || !gen.parts.length) { if (aiErr) aiErr.textContent = '没有生成成功，换一种说法再试试'; return; }
+    var id = 'my_' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    while (CUSTOM[id] || BASE_TYPES[id] || working[id]) id += 'x';
+    CUSTOM[id] = { name: gen.name, parts: gen.parts };
+    rebuildCatalog();
+    buildWorkingType(id);
+    curCat = 'custom';
+    curType = id;
+    expandedBox = 0;
+    dirty[id] = true;
+    closeAiModal();
+    renderAll();
+    updateViewHint();
+    toast('已生成「' + gen.name + '」（' + gen.parts.length + ' 个部件），可以继续移动 / 旋转 / 改色 / 调尺寸，记得点保存');
+  }
+  if (aiBtn) aiBtn.addEventListener('click', openAiModal);
+  if (aiCancel) aiCancel.addEventListener('click', closeAiModal);
+  if (aiOk) aiOk.addEventListener('click', submitAiGenerate);
+  if (aiMask) aiMask.addEventListener('click', function (ev) { if (ev.target === aiMask) closeAiModal(); });
+  if (aiChips) aiChips.addEventListener('click', function (ev) {
+    var chip = ev.target.closest ? ev.target.closest('.ai-chip') : null;
+    if (!chip) return;
+    if (aiPrompt) { aiPrompt.value = chip.getAttribute('data-p') || ''; aiPrompt.focus(); }
+  });
+  if (aiPrompt) aiPrompt.addEventListener('keydown', function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') submitAiGenerate(); });
 
   /* ================================================================== 管理员解锁 */
   function applyModeLabels() {

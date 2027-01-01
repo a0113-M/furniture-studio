@@ -68,11 +68,41 @@
 
   /* ---------------- 3D 预览 ---------------- */
   .stage {
-    position: relative; flex: none; height: clamp(250px, 44vh, 420px);
+    position: relative; flex: 0 0 auto; height: clamp(250px, 44vh, 420px);
     background: radial-gradient(90% 85% at 50% 42%, #fefbf4 0%, #f6eddd 58%, #e9e3d3 100%);
     border-bottom: 1.5px solid #e0d1bc; overflow: hidden;
   }
   #view { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
+  .zoom-tools {
+    position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; align-items: center; gap: 4px;
+    padding: 4px 6px; border-radius: 999px; background: rgba(255,249,239,.9); border: 1.5px solid #ead9c1;
+    box-shadow: 0 3px 0 rgba(171,126,80,.1);
+  }
+  .zoom-btn {
+    width: 28px; height: 28px; border-radius: 50%; background: #fffdf8; border: 1.5px solid #e4d5bf;
+    color: #5b4633; font-size: 14px; font-weight: 800; display: inline-grid; place-items: center;
+  }
+  .zoom-btn.reset { width: auto; padding: 0 8px; border-radius: 999px; font-size: 10px; }
+  .zoom-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
+  .zoom-label { min-width: 36px; text-align: center; font-size: 10px; font-weight: 800; color: #6b5648; }
+  .stage-color { position: relative; overflow: hidden; cursor: pointer; }
+  .stage-color input {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0;
+  }
+  .stage-color.disabled { opacity: .45; pointer-events: none; }
+  .stage-edit-bar {
+    position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3;
+    display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none;
+    padding: 4px 6px; border-radius: 999px; background: rgba(255,249,239,.9); border: 1.5px solid #ead9c1;
+    box-shadow: 0 3px 10px rgba(90,60,35,.12);
+  }
+  .stage-edit-bar::-webkit-scrollbar { display: none; }
+  .se-btn {
+    flex: none; height: 28px; padding: 0 8px; border-radius: 9px; border: 1.5px solid #e4d5bf; background: #fffdf8;
+    color: #5b4633; font-size: 10.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .se-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
+  .se-btn:disabled { opacity: .38; pointer-events: none; }
   .view-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px 0; }
   .view-bar .label { font-size: 10.5px; font-weight: 800; color: #8a7662; }
   .view-chip {
@@ -122,7 +152,7 @@
   .stage-btn.active { background: var(--amber); border-color: #d9963c; color: #fffaf0; }
   .stage-btn:active { transform: translateY(1px); }
   .ro-banner {
-    position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 8px;
+    position: absolute; left: 10px; top: 48px; z-index: 4; display: flex; align-items: center; gap: 8px;
     padding: 5px 6px 5px 12px; border-radius: 999px; background: rgba(48, 37, 28, .86); color: #fff8ec;
     font-size: 11px; font-weight: 700; max-width: calc(100% - 20px);
   }
@@ -130,7 +160,19 @@
   .ro-banner button {
     height: 26px; padding: 0 10px; border-radius: 999px; background: #f3b55c; color: #fffaf0; font-size: 11px; font-weight: 800; flex: none;
   }
-  .stage-hint { position: absolute; left: 12px; bottom: 8px; font-size: 10px; font-weight: 700; color: #9a8874; pointer-events: none; }
+  .stage-hint {
+    position: absolute; left: 12px; right: 12px; bottom: 44px; text-align: center;
+    font-size: 9.5px; font-weight: 700; line-height: 1.35; color: #8d7b67; pointer-events: none;
+  }
+  .panel-toggle {
+    flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px;
+    background: #f8f2e8; border-top: 1px solid #e4d4bd; border-bottom: 1px solid #e4d4bd;
+    font-size: 11px; font-weight: 800; color: #6b5644; cursor: pointer; user-select: none;
+  }
+  .panel-toggle .toggle-sub { font-size: 9.5px; font-weight: 700; color: #9b8976; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app.params-collapsed .stage { flex: 1 1 auto; height: auto; min-height: 0; border-bottom: 0; }
+  .app.params-collapsed .editor { display: none; }
+  .app.params-collapsed .panel-toggle { border-bottom: 0; }
 
   /* ---------------- 编辑区 ---------------- */
   .editor { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--paper); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
@@ -253,6 +295,17 @@
   }
   .lock-card input:focus { border-color: var(--accent); }
   .lock-card input[type=text] { letter-spacing: 0; font-size: 14px; font-weight: 700; }
+  .lock-card textarea {
+    width: 100%; min-height: 76px; padding: 9px 10px; border-radius: 12px; border: 1.5px solid #dfceb5; background: #fffdf8;
+    font-size: 13px; font-weight: 700; color: #4b392c; outline: none; resize: vertical; line-height: 1.45; font-family: inherit;
+  }
+  .lock-card textarea:focus { border-color: var(--accent); }
+  .ai-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .ai-chip {
+    height: 26px; padding: 0 9px; border-radius: 999px; border: 1.5px solid #e4d5bf; background: #fffaf0;
+    color: #6b5644; font-size: 10.5px; font-weight: 800; white-space: nowrap;
+  }
+  .ai-chip:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .lock-actions { display: flex; gap: 8px; margin-top: 12px; }
   .lock-actions .btn { flex: 1; height: 40px; font-size: 12.5px; }
   .lock-err { min-height: 16px; margin-top: 8px; font-size: 11px; font-weight: 700; color: #b5452e; text-align: center; }
@@ -279,10 +332,28 @@
 
   <section class="stage">
     <canvas id="view" aria-label="当前家具的 3D 预览"></canvas>
+    <div class="zoom-tools" aria-label="预览缩放">
+      <button class="zoom-btn" id="zoomOutBtn" type="button" title="缩小预览物体">−</button>
+      <span class="zoom-label" id="zoomLabel">100%</span>
+      <button class="zoom-btn" id="zoomInBtn" type="button" title="放大预览物体（按钮大小不变）">＋</button>
+      <button class="zoom-btn reset" id="zoomResetBtn" type="button" title="恢复默认大小">复位</button>
+    </div>
     <div class="stage-tools">
       <button class="stage-btn" id="rotBtn" type="button">旋转视角 90°</button>
       <button class="stage-btn" id="wireBtn" type="button">线稿检查</button>
       <button class="stage-btn" id="gridBtn" type="button">网格：关</button>
+      <label class="stage-btn stage-color disabled" id="stageColorBtn" title="修改选中部件的颜色">颜色<input type="color" id="stageColor" value="#d9a474" disabled></label>
+      <button class="stage-btn" id="aiBtn" type="button" title="输入描述，自动生成家具模型">AI 生成</button>
+    </div>
+    <div class="stage-edit-bar" id="stageEditBar" aria-label="画布快捷编辑">
+      <button class="se-btn" type="button" data-move="left" title="左移 5cm">←</button>
+      <button class="se-btn" type="button" data-move="right" title="右移 5cm">→</button>
+      <button class="se-btn" type="button" data-move="back" title="向后 5cm">后↑</button>
+      <button class="se-btn" type="button" data-move="front" title="向前 5cm">前↓</button>
+      <button class="se-btn" type="button" data-move="up" title="升高 5cm">升↑</button>
+      <button class="se-btn" type="button" data-move="down" title="降低 5cm">降↓</button>
+      <button class="se-btn" id="stageRotateBtn" type="button" title="把选中部件水平旋转 90°">↻ 旋转</button>
+      <button class="se-btn" id="stageDupBtn" type="button" title="复制选中部件">复制</button>
     </div>
     <div class="ro-banner" id="roBanner" hidden>
       <span>只读预览 · 只有管理员可以编辑</span>
@@ -291,7 +362,12 @@
     <div class="stage-hint" id="stageHint">点方块选中；拖方块 / 蓝色箭头移动，拖橙色圆点改厚薄；方向键也可移动</div>
   </section>
 
-  <section class="editor">
+  <div class="panel-toggle" id="panelToggle" role="button" tabindex="0" aria-expanded="true">
+    <span id="panelToggleText">收起参数面板 ▴</span>
+    <span class="toggle-sub">移动 / 旋转 / 复制 / 颜色 / AI 在画面上也能操作</span>
+  </div>
+
+  <section class="editor" id="editorPanel">
     <div class="view-bar" id="viewBar">
       <span class="label">编辑角度</span>
       <button class="view-chip active" type="button" data-rot="0">1 右前</button>
@@ -376,6 +452,27 @@
   </section>
 </div>
 
+<div class="lock-mask" id="aiMask" hidden>
+  <div class="lock-card">
+    <h2>AI 生成家具</h2>
+    <p>输入你想要的家具描述，自动用方块 / 圆柱 / 球体拼出模型（内置智能拼装，不需要联网或额外 Key）；生成后可以继续移动、旋转、改色、调尺寸和保存到游戏。</p>
+    <textarea id="aiPrompt" rows="3" placeholder="例如：1.2米宽奶油色小圆桌，四条圆柱腿，桌面上有一个小花瓶"></textarea>
+    <div class="ai-chips" id="aiChips">
+      <button type="button" class="ai-chip" data-p="1.2米宽奶油色小圆桌，四条圆柱腿">奶油小圆桌</button>
+      <button type="button" class="ai-chip" data-p="粉色单人沙发">粉色单人沙发</button>
+      <button type="button" class="ai-chip" data-p="原木色双人床，白色床垫和两个枕头">原木床</button>
+      <button type="button" class="ai-chip" data-p="原木色书架，带几本书">书架</button>
+      <button type="button" class="ai-chip" data-p="落地灯，米色灯罩">落地灯</button>
+      <button type="button" class="ai-chip" data-p="原木色书桌，带抽屉和台灯">书桌</button>
+    </div>
+    <div class="lock-actions">
+      <button class="btn" id="aiCancel" type="button">取消</button>
+      <button class="btn primary" id="aiOk" type="button">生成家具</button>
+    </div>
+    <div class="lock-err" id="aiErr"></div>
+  </div>
+</div>
+
 <div class="lock-mask" id="newFurniMask" hidden>
   <div class="lock-card">
     <h2 id="newFurniTitle">新建自定义家具</h2>
@@ -412,7 +509,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="github-config.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
