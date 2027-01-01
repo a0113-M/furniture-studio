@@ -1,9 +1,22 @@
 (function () {
   'use strict';
 
-  /* ================================================================== 后台接口与登录状态 */
+  /* ================================================================== 两种运行模式
+   * 1) GitHub 直连模式：github-config.js 里填了 owner / repo → 页面读 GitHub 仓库里的 repairs.json，
+   *    管理员用有写权限的 GitHub Token 解锁并提交修改（不需要任何服务器）。
+   * 2) 独立后台模式：owner / repo 留空 → 连接 backend/server.py 后台。
+   */
+  var GH_CFG = window.STUDIO_GITHUB || {};
+  var GH = (GH_CFG && GH_CFG.owner && GH_CFG.repo) ? {
+    owner: String(GH_CFG.owner).trim(),
+    repo: String(GH_CFG.repo).trim(),
+    branch: String(GH_CFG.branch || 'main').trim(),
+    path: String(GH_CFG.path || 'repairs.json').replace(/^\/+/, '')
+  } : null;
+  var IS_GITHUB = !!GH;
+
   var API_BASE = String(window.FURNI_API_BASE || new URLSearchParams(location.search).get('api') || '').replace(/\/+$/, '');
-  var TOKEN_KEY = 'furni_studio_token';
+  var TOKEN_KEY = IS_GITHUB ? 'furni_studio_github_token' : 'furni_studio_token';
   var TOKEN = '';
   try { TOKEN = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { TOKEN = ''; }
   var isOwner = false;
@@ -38,7 +51,124 @@
     saveToken();
     isOwner = false;
     applyMode();
-    toast(msg || '登录已过期，请重新解锁管理员');
+    toast(msg || (IS_GITHUB ? 'GitHub Token 已失效，请重新验证' : '登录已过期，请重新解锁管理员'));
+  }
+
+  /* ================================================================== GitHub 直连辅助 */
+  function ghApiPath(suffix) { return '/repos/' + encodeURIComponent(GH.owner) + '/' + encodeURIComponent(GH.repo) + suffix; }
+  function ghContentsPath() { return ghApiPath('/contents/' + GH.path.split('/').map(encodeURIComponent).join('/')); }
+  function ghRawUrl() {
+    return 'https://raw.githubusercontent.com/' + encodeURIComponent(GH.owner) + '/' + encodeURIComponent(GH.repo) + '/' + encodeURIComponent(GH.branch) + '/' + GH.path.split('/').map(encodeURIComponent).join('/');
+  }
+  function b64EncodeUtf8(str) {
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+  function b64DecodeUtf8(b64) {
+    var bin = atob(String(b64 || '').replace(/\s/g, ''));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (window.TextDecoder) return new TextDecoder('utf-8').decode(bytes);
+    return decodeURIComponent(escape(bin));
+  }
+  function ghFetch(path, opts) {
+    opts = opts || {};
+    var headers = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    if (opts.token) headers['Authorization'] = 'Bearer ' + opts.token;
+    var body;
+    if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
+    return fetch('https://api.github.com' + path, { method: opts.method || 'GET', headers: headers, body: body, cache: 'no-store' }).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = {};
+        try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = {}; }
+        if (!res.ok) {
+          var msg = (data && data.message) || ('GitHub 请求失败（' + res.status + '）');
+          if (res.status === 401) msg = 'GitHub Token 无效或已过期';
+          else if (res.status === 403) msg = /rate limit/i.test(msg) ? 'GitHub API 频率限制，请稍后再试' : 'GitHub 拒绝访问：Token 没有该仓库的写入权限';
+          else if (res.status === 422) msg = 'GitHub 提交失败：仓库或分支不存在，或无写入权限';
+          else if (res.status === 404) msg = '找不到 GitHub 仓库或文件，请检查 github-config.js 里的 owner / repo / branch';
+          var err = new Error(msg);
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+  function normalizeRepairsMap(data) {
+    var rep = data && data.repairs ? data.repairs : (data && typeof data === 'object' && !Array.isArray(data) ? data : {});
+    var clean = {};
+    for (var t in rep) {
+      if (!rep.hasOwnProperty(t) || !BASE_TYPES[t]) continue;
+      var nb = normalizeBoxes(rep[t] && rep[t].boxes);
+      if (nb.length) clean[t] = { boxes: nb, savedAt: (rep[t] && rep[t].savedAt) || Date.now() };
+    }
+    return clean;
+  }
+  function verifyGitHubToken(token) {
+    if (!GH) return Promise.reject(new Error('未配置 GitHub 仓库'));
+    return ghFetch(ghApiPath(''), { token: token }).then(function (repo) {
+      var perms = repo && repo.permissions;
+      if (perms && (perms.push || perms.admin || perms.maintain)) return true;
+      throw new Error('这个 Token 没有该仓库的写入权限');
+    });
+  }
+  function loadRepairsGitHub(token) {
+    // 优先读 raw 文件（快、不占 API 限额）；读不到（文件还不存在 / 私有仓库）再走 GitHub API
+    return fetch(ghRawUrl() + '?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('raw ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      return normalizeRepairsMap(data);
+    }).catch(function () {
+      return ghFetch(ghContentsPath() + '?ref=' + encodeURIComponent(GH.branch), { token: token || '' }).then(function (file) {
+        if (file && file.content) {
+          return normalizeRepairsMap(JSON.parse(b64DecodeUtf8(file.content) || '{}'));
+        }
+        if (file && file.download_url) {
+          return fetch(file.download_url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(normalizeRepairsMap);
+        }
+        return {};
+      }).catch(function () { return {}; });
+    });
+  }
+  function saveRepairsGitHub(nextRepairs, message, token) {
+    return ghFetch(ghContentsPath() + '?ref=' + encodeURIComponent(GH.branch), { token: token }).then(function (file) {
+      return file && file.sha ? file.sha : null;
+    }, function (err) {
+      if (err && err.status === 404) return null;
+      throw err;
+    }).then(function (sha) {
+      var clean = {};
+      for (var t in nextRepairs) {
+        if (!nextRepairs.hasOwnProperty(t)) continue;
+        var nb = normalizeBoxes(nextRepairs[t] && nextRepairs[t].boxes);
+        if (nb.length) clean[t] = { boxes: nb };
+      }
+      var payload = { version: 1, updatedAt: new Date().toISOString(), repairs: clean };
+      var body = {
+        message: message || 'Update furniture repairs',
+        content: b64EncodeUtf8(JSON.stringify(payload, null, 2)),
+        branch: GH.branch
+      };
+      if (sha) body.sha = sha;
+      return ghFetch(ghContentsPath(), { method: 'PUT', token: token, body: body }).then(function () { return clean; });
+    });
+  }
+  function backendSaveAll(next, message) {
+    if (IS_GITHUB) return saveRepairsGitHub(next, message || 'Update furniture repairs', TOKEN).then(function (clean) { return { repairs: clean }; });
+    return apiFetch('/api/repairs', { method: 'PUT', body: { repairs: next } });
+  }
+  function backendResetType(type) {
+    if (IS_GITHUB) {
+      var next = clone(REPAIRS);
+      delete next[type];
+      return saveRepairsGitHub(next, 'Reset ' + type + ' to official model', TOKEN).then(function (clean) { return { repairs: clean }; });
+    }
+    return apiFetch('/api/repairs/' + encodeURIComponent(type), { method: 'DELETE' });
+  }
+  function backendFetchRepairs() {
+    if (IS_GITHUB) return Promise.resolve({ repairs: REPAIRS });
+    return apiFetch('/api/repairs');
   }
 
   /* ================================================================== 数据 */
@@ -122,6 +252,8 @@
   var modeBadge = $('modeBadge');
   var stageHint = $('stageHint');
   var lockMask = $('lockMask');
+  var lockTitle = $('lockTitle');
+  var lockDesc = $('lockDesc');
   var pinInput = $('pinInput');
   var pinOk = $('pinOk');
   var pinCancel = $('pinCancel');
@@ -588,7 +720,7 @@
       next[t] = { boxes: nb };
     }
     saveBtn.disabled = true;
-    apiFetch('/api/repairs', { method: 'PUT', body: { repairs: next } }).then(function (res) {
+    backendSaveAll(next, 'Update furniture repairs: ' + keys.join(', ')).then(function (res) {
       REPAIRS = res.repairs || next;
       dirty = {};
       working = buildWorking();
@@ -603,7 +735,7 @@
 
   resetBtn.addEventListener('click', function () {
     if (!isOwner || !loaded) return;
-    apiFetch('/api/repairs/' + encodeURIComponent(curType), { method: 'DELETE' }).then(function (res) {
+    backendResetType(curType).then(function (res) {
       REPAIRS = res.repairs || {};
       delete dirty[curType];
       buildWorkingType(curType);
@@ -618,7 +750,7 @@
 
   exportBtn.addEventListener('click', function () {
     if (!isOwner || !loaded) return;
-    apiFetch('/api/repairs').then(function (res) {
+    backendFetchRepairs().then(function (res) {
       var data = (res && res.repairs) || REPAIRS || {};
       if (!Object.keys(data).length) { toast('还没有保存任何修复'); return; }
       var text = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), repairs: data }, null, 2);
@@ -656,7 +788,7 @@
           if (nb.length) { next[t] = { boxes: nb }; n++; }
         }
         if (!n) throw new Error('empty');
-        apiFetch('/api/repairs', { method: 'PUT', body: { repairs: next } }).then(function (res) {
+        backendSaveAll(next, 'Import furniture repairs').then(function (res) {
           REPAIRS = res.repairs || next;
           dirty = {};
           working = buildWorking();
@@ -675,6 +807,15 @@
   });
 
   /* ================================================================== 管理员解锁 */
+  function applyModeLabels() {
+    if (!IS_GITHUB) return;
+    if (lockTitle) lockTitle.textContent = 'GitHub 管理员验证';
+    if (lockDesc) lockDesc.textContent = '请输入只有你有写权限的 GitHub Token（Fine-grained token，仅限该仓库 Contents 读写）。其他用户没有 Token，只能只读预览；Token 只保存在当前标签页。';
+    pinInput.placeholder = 'GitHub Token';
+    try { pinInput.removeAttribute('inputmode'); } catch (e) { /* 忽略 */ }
+    if (unlockBtn) unlockBtn.textContent = '管理员验证';
+    if (roBanner) roBanner.firstElementChild.textContent = '只读预览 · 只有管理员可以编辑';
+  }
   function openLock() {
     lockErr.textContent = '';
     pinInput.value = '';
@@ -684,18 +825,25 @@
   function closeLock() { lockMask.hidden = true; }
   function tryUnlock() {
     var pin = (pinInput.value || '').trim();
-    if (!pin) { lockErr.textContent = '请输入管理员密码'; return; }
+    if (!pin) { lockErr.textContent = IS_GITHUB ? '请输入 GitHub Token' : '请输入管理员密码'; return; }
     lockErr.textContent = '';
     pinOk.disabled = true;
-    apiFetch('/api/login', { method: 'POST', body: { password: pin } }).then(function (data) {
+    var loginPromise = IS_GITHUB
+      ? verifyGitHubToken(pin).then(function () { return { token: pin }; })
+      : apiFetch('/api/login', { method: 'POST', body: { password: pin } });
+    loginPromise.then(function (data) {
       TOKEN = data.token || '';
       saveToken();
       isOwner = true;
       closeLock();
       applyMode();
-      toast('已解锁管理员编辑模式');
+      toast(IS_GITHUB ? '已通过 GitHub 验证，解锁管理员编辑模式' : '已解锁管理员编辑模式');
     }).catch(function (err) {
-      lockErr.textContent = (err && err.status === 401) ? '密码不对，请再试一次' : ('登录失败：' + (err && err.message ? err.message : '网络错误'));
+      if (IS_GITHUB) {
+        lockErr.textContent = (err && err.message) ? err.message : 'GitHub Token 验证失败';
+      } else {
+        lockErr.textContent = (err && err.status === 401) ? '密码不对，请再试一次' : ('登录失败：' + (err && err.message ? err.message : '网络错误'));
+      }
       try { pinInput.select(); } catch (e) { /* 忽略 */ }
     }).then(function () { pinOk.disabled = false; });
   }
@@ -717,9 +865,44 @@
   function boot() {
     // 初始占位
     document.body.classList.add('readonly');
-    modelName.textContent = '正在连接后台…';
+    applyModeLabels();
+    modelName.textContent = IS_GITHUB ? '正在读取 GitHub 仓库…' : '正在连接后台…';
     modelMeta.textContent = '读取家具数据中';
     drawPreview();
+
+    if (IS_GITHUB) {
+      fetch('furniture-base.json', { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('读取 furniture-base.json 失败');
+        return res.json();
+      }).then(function (base) {
+        ORDER = base.order || [];
+        CATS = base.cats || [];
+        BASE_TYPES = base.base || base.types || {};
+        curCat = CATS.length ? CATS[0].id : '';
+        curType = (CATS.length && CATS[0].types && CATS[0].types[0]) || '';
+        return loadRepairsGitHub(TOKEN);
+      }).then(function (reps) {
+        REPAIRS = reps || {};
+        working = buildWorking();
+        loaded = true;
+        if (TOKEN) {
+          return verifyGitHubToken(TOKEN).then(function () { isOwner = true; }).catch(function () { isOwner = false; TOKEN = ''; saveToken(); });
+        }
+        isOwner = false;
+      }).then(function () {
+        applyMode();
+      }).catch(function (err) {
+        loaded = false;
+        isOwner = false;
+        applyMode();
+        modelName.textContent = 'GitHub 读取失败';
+        modelTag.textContent = '离线';
+        modelMeta.textContent = '请检查 github-config.js 里的 owner / repo / branch 是否正确';
+        toast('GitHub 读取失败：' + (err && err.message ? err.message : '网络错误'));
+      });
+      return;
+    }
+
     apiFetch('/api/furniture').then(function (data) {
       ORDER = data.order || [];
       CATS = data.cats || [];

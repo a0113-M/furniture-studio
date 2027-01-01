@@ -370,6 +370,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache" if full.suffix == ".html" else "public, max-age=300")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.cors()
         self.end_headers()
         try:
             self.wfile.write(data)

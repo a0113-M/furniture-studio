@@ -266,9 +266,9 @@
 
 <div class="lock-mask" id="lockMask" hidden>
   <div class="lock-card">
-    <h2>管理员解锁</h2>
-    <p>家具修复台只对管理员开放编辑，其他用户只能只读预览。请输入管理员密码：</p>
-    <input id="pinInput" type="password" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="管理员密码">
+    <h2 id="lockTitle">管理员解锁</h2>
+    <p id="lockDesc">家具修复台只对管理员开放编辑，其他用户只能只读预览。请输入管理员密码：</p>
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="200" autocomplete="off" placeholder="管理员密码">
     <div class="lock-actions">
       <button class="btn" id="pinCancel" type="button">取消</button>
       <button class="btn primary" id="pinOk" type="button">解锁编辑</button>
@@ -279,6 +279,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>window.FURNI_API_BASE = "";</script>
+<script src="github-config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -6,7 +6,10 @@
 - **后台**：`backend/server.py` —— 零依赖 Python 3 服务，负责管理员登录、校验和保存家具修复结果，同时托管前端页面
 - **数据**：`backend/data/furniture-base.json`（家具基础数据）、`backend/data/repairs.json`（运行时生成，保存管理员修复结果）
 
-其他玩家只能**只读预览**，只有输入管理员密码后才能编辑和保存；保存后所有接入后台的游戏房间都会同步读取最新修复。
+其他玩家只能**只读预览**，只有管理员才能编辑和保存；保存后所有接入的游戏房间都会同步读取最新修复。
+
+> **想完全不用服务器 / 不花月租？** 这套前端同时支持「**纯 GitHub 模式**」：前端放 GitHub Pages，修复结果直接提交到 GitHub 仓库的 `repairs.json`，管理员用只有该仓库写权限的 Fine-grained Token 解锁，游戏房间从 GitHub raw 地址同步。
+> 纯 GitHub 模式的详细步骤见 **`GITHUB_PAGES.md`**（零费用、免备案）。下面的内容是阿里云 ECS + 后台模式（更稳定、可自定义密码登录）。
 
 ---
 
@@ -182,19 +185,17 @@ sudo systemctl restart furni-studio
 
 ## 四、把游戏房间接入这个后台（让所有玩家看到修复后的家具）
 
-原来的空房间 `prototype/room/` 已经预留了远程接口：
+原来的空房间 `prototype/room/` 已经预留了远程同步接口：
 
-1. 打开 `prototype/room/api-config.js`，把地址改成你的后台域名（**末尾不要斜杠**，正式站必须是 `https://`）：
-
-```js
-window.FURNI_API_BASE = 'https://furni.example.com';
-```
+1. 打开 `prototype/room/api-config.js`：
+   - 用纯 GitHub：填 `window.FURNI_REPAIRS_JSON_URL = 'https://raw.githubusercontent.com/你的用户名/furniture-studio/main/repairs.json';`
+   - 用阿里云后台：填 `window.FURNI_API_BASE = 'https://furni.example.com';`（末尾不要斜杠，正式站必须是 `https://`）
 
 2. 把 `prototype/room/` 重新部署到你的游戏网页空间（例如 GitHub Pages / 阿里云 OSS / 同一台 ECS 的 Nginx 子目录）。
-3. 玩家打开房间页时，会请求 `https://furni.example.com/api/repairs`（公开只读，不需要登录），拿到管理员保存的修复并覆盖本地缓存；之后管理员在修复台点「保存并投入游戏」，玩家刷新 / 切回页面就会看到最新效果。
-4. 不填 `FURNI_API_BASE` 时，房间页保持离线模式，只读取浏览器本地存档。
+3. 玩家打开房间页时，会自动拉取管理员保存的修复结果并覆盖本地缓存；之后管理员在修复台点「保存并投入游戏」，玩家刷新 / 切回页面就会看到最新效果。
+4. 两项都不填时，房间页保持离线模式，只读取浏览器本地存档。
 
-临时测试也可以直接在地址后加参数：`index.html?api=http://127.0.0.1:8080`。
+临时测试也可以直接在地址后加参数：`index.html?api=http://127.0.0.1:8080` 或 `index.html?repairs=https://.../repairs.json`。
 
 > 注意：如果房间页是 `https://` 部署的，后台地址也必须是 `https://`，否则浏览器会拦截混合内容。
 
@@ -232,11 +233,15 @@ window.FURNI_API_BASE = 'https://furni.example.com';
 
 ```
 furniture-studio/
-├─ README.md                       本教程
+├─ README.md                       本教程（阿里云后台模式）
+├─ GITHUB_PAGES.md                 纯 GitHub Pages 模式教程（零服务器、零费用）
 ├─ .gitignore
 ├─ frontend/
 │  ├─ index.html                   修复台页面
-│  └─ app.js                       修复台逻辑（调用后台 API）
+│  ├─ app.js                       修复台逻辑（自动适配 GitHub / 后台两种模式）
+│  ├─ github-config.js             GitHub 直连模式配置（owner / repo 留空则用后台模式）
+│  ├─ furniture-base.json          GitHub 模式用的家具基础数据
+│  └─ repairs.json                 GitHub 模式用的初始修复文件
 ├─ backend/
 │  ├─ server.py                    零依赖 Python 后台
 │  └─ data/
