@@ -9,8 +9,8 @@
  * 留空（owner / repo 为空）则使用「独立后台」模式（backend/server.py）。
  */
 window.STUDIO_GITHUB = {
-  owner: '',        // 例如 'yourname'
-  repo: '',         // 例如 'furniture-studio'
+  owner: 'a0113-M',
+  repo: 'furniture-studio',
   branch: 'main',
   path: 'repairs.json'
 };
