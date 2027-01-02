@@ -161,9 +161,16 @@
     height: 26px; padding: 0 10px; border-radius: 999px; background: #f3b55c; color: #fffaf0; font-size: 11px; font-weight: 800; flex: none;
   }
   .stage-hint {
-    position: absolute; left: 12px; right: 12px; bottom: 44px; text-align: center;
+    position: absolute; left: 12px; right: 12px; bottom: 84px; text-align: center;
     font-size: 9.5px; font-weight: 700; line-height: 1.35; color: #8d7b67; pointer-events: none;
   }
+  .stage-layer-bar {
+    position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 3;
+    display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px;
+    background: rgba(255,249,239,.9); border: 1.5px solid #ead9c1; box-shadow: 0 3px 8px rgba(90,60,35,.1);
+  }
+  .stage-layer-bar strong { font-size: 10px; font-weight: 800; color: #6b5648; padding: 0 3px; white-space: nowrap; }
+  .stage-layer-bar .se-btn { height: 26px; padding: 0 8px; }
   .panel-toggle {
     flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px;
     background: #f8f2e8; border-top: 1px solid #e4d4bd; border-bottom: 1px solid #e4d4bd;
@@ -355,6 +362,11 @@
       <button class="se-btn" id="stageRotateBtn" type="button" title="把选中部件水平旋转 90°">↻ 旋转</button>
       <button class="se-btn" id="stageDupBtn" type="button" title="复制选中部件">复制</button>
     </div>
+    <div class="stage-layer-bar" id="stageLayerBar" aria-label="部件层级">
+      <strong id="stageLayer">层级 -</strong>
+      <button class="se-btn" id="stageLayerDownBtn" type="button" title="把选中部件往下层移" disabled>↓ 下层</button>
+      <button class="se-btn" id="stageLayerUpBtn" type="button" title="把选中部件往上层移" disabled>↑ 上层</button>
+    </div>
     <div class="ro-banner" id="roBanner" hidden>
       <span>只读预览 · 只有管理员可以编辑</span>
       <button id="unlockBtn" type="button">管理员解锁</button>
@@ -458,11 +470,13 @@
     <p>输入你想要的家具描述，自动用方块 / 圆柱 / 球体拼出模型（内置智能拼装，不需要联网或额外 Key）；生成后可以继续移动、旋转、改色、调尺寸和保存到游戏。</p>
     <textarea id="aiPrompt" rows="3" placeholder="例如：1.2米宽奶油色小圆桌，四条圆柱腿，桌面上有一个小花瓶"></textarea>
     <div class="ai-chips" id="aiChips">
+      <button type="button" class="ai-chip" data-p="蓝色的吊灯">蓝色吊灯</button>
       <button type="button" class="ai-chip" data-p="1.2米宽奶油色小圆桌，四条圆柱腿">奶油小圆桌</button>
       <button type="button" class="ai-chip" data-p="粉色单人沙发">粉色单人沙发</button>
-      <button type="button" class="ai-chip" data-p="原木色双人床，白色床垫和两个枕头">原木床</button>
       <button type="button" class="ai-chip" data-p="原木色书架，带几本书">书架</button>
-      <button type="button" class="ai-chip" data-p="落地灯，米色灯罩">落地灯</button>
+      <button type="button" class="ai-chip" data-p="带轮子的收纳箱">带轮收纳箱</button>
+      <button type="button" class="ai-chip" data-p="棕色小熊玩偶">小熊玩偶</button>
+      <button type="button" class="ai-chip" data-p="圆形的粉色挂钟">挂钟</button>
       <button type="button" class="ai-chip" data-p="原木色书桌，带抽屉和台灯">书桌</button>
     </div>
     <div class="lock-actions">
@@ -509,7 +523,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="github-config.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

@@ -414,6 +414,9 @@
   var stageEditBar = $('stageEditBar');
   var stageRotateBtn = $('stageRotateBtn');
   var stageDupBtn = $('stageDupBtn');
+  var stageLayer = $('stageLayer');
+  var stageLayerUpBtn = $('stageLayerUpBtn');
+  var stageLayerDownBtn = $('stageLayerDownBtn');
   var stageColorBtn = $('stageColorBtn');
   var stageColor = $('stageColor');
   var aiBtn = $('aiBtn');
@@ -979,6 +982,9 @@
     if (moveColor) moveColor.disabled = !ok;
     if (stageRotateBtn) stageRotateBtn.disabled = !ok;
     if (stageDupBtn) stageDupBtn.disabled = !ok;
+    if (stageLayer) stageLayer.textContent = n ? ('层级 ' + (curRank + 1) + ' / ' + n) : '层级 -';
+    if (stageLayerUpBtn) stageLayerUpBtn.disabled = !ok || curRank >= n - 1;
+    if (stageLayerDownBtn) stageLayerDownBtn.disabled = !ok || curRank <= 0;
     if (stageColor) stageColor.disabled = !ok;
     if (stageColorBtn) stageColorBtn.classList.toggle('disabled', !ok);
     if (ok) {
@@ -1152,6 +1158,8 @@
     }
     if (stageRotateBtn) stageRotateBtn.addEventListener('click', function () { rotatePartAt(expandedBox); });
     if (stageDupBtn) stageDupBtn.addEventListener('click', function () { duplicatePartAt(expandedBox); });
+    if (stageLayerUpBtn) stageLayerUpBtn.addEventListener('click', function () { changeLayerAt(expandedBox, 1); });
+    if (stageLayerDownBtn) stageLayerDownBtn.addEventListener('click', function () { changeLayerAt(expandedBox, -1); });
     if (stageColor) stageColor.addEventListener('input', function () {
       if (!isOwner) return;
       var boxes = curBoxes();
@@ -2087,7 +2095,8 @@
     ['木色', '#d9a474'], ['木头', '#d9a474'], ['浅木', '#e6c39a'], ['棕色', '#c98f6b'], ['咖啡', '#8a6a52'],
     ['粉色', '#f2b6c1'], ['粉红', '#f2b6c1'], ['红色', '#e9826d'], ['橙色', '#eaa25c'], ['黄色', '#f3d27a'],
     ['绿色', '#8fc1a8'], ['薄荷', '#7ab8b0'], ['蓝色', '#8fc1d4'], ['天蓝', '#8fc1d4'], ['紫色', '#b79ad6'],
-    ['灰色', '#b8b8b2'], ['黑色', '#5b514a'], ['粉', '#f2b6c1'], ['红', '#e9826d'], ['橙', '#eaa25c'],
+    ['灰色', '#b8b8b2'], ['黑色', '#5b514a'], ['金色', '#e6c15a'], ['银色', '#cfd6d8'], ['透明', '#d6eef2'],
+    ['玻璃', '#d6eef2'], ['金属', '#cfd6d8'], ['粉', '#f2b6c1'], ['红', '#e9826d'], ['橙', '#eaa25c'],
     ['黄', '#f3d27a'], ['绿', '#8fc1a8'], ['蓝', '#8fc1d4'], ['紫', '#b79ad6'], ['灰', '#b8b8b2'],
     ['白', '#fbf3e4'], ['黑', '#5b514a']
   ];
@@ -2108,7 +2117,16 @@
     toilet: { w: 0.44, d: 0.66, h: 0.78, color: '#fbf3e4' },
     vanity: { w: 0.8, d: 0.48, h: 0.85, color: '#f6e5c9' },
     fridge: { w: 0.72, d: 0.68, h: 1.8, color: '#eef3ef' },
-    tv: { w: 1.1, d: 0.16, h: 0.72, color: '#4f5b62' }
+    tv: { w: 1.1, d: 0.16, h: 0.72, color: '#4f5b62' },
+    mirror: { w: 0.6, d: 0.1, h: 1.5, color: '#d9a474' },
+    painting: { w: 0.8, d: 0.08, h: 0.65, color: '#d9a474' },
+    screen: { w: 1.2, d: 0.14, h: 1.5, color: '#f6e5c9' },
+    box: { w: 0.5, d: 0.42, h: 0.36, color: '#d9a474' },
+    clock: { w: 0.42, d: 0.08, h: 0.42, color: '#d9a474' },
+    cake: { w: 0.35, d: 0.35, h: 0.36, color: '#f2b6c1' },
+    toy: { w: 0.46, d: 0.36, h: 0.72, color: '#c98f6b' },
+    vase: { w: 0.3, d: 0.3, h: 0.48, color: '#8fc1d4' },
+    decor: { w: 0.42, d: 0.42, h: 0.5, color: '#f3b55c' }
   };
   function aiClamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function toneHex(hex, f) {
@@ -2178,11 +2196,21 @@
       ['coffee', /茶几/], ['desk', /书桌|电脑桌|办公桌|写字台/], ['table', /餐桌|桌子|圆桌|方桌|桌/],
       ['stool', /凳子|圆凳|方凳|吧台凳|凳/], ['chair', /椅子|座椅|餐椅|单人椅|椅/], ['sofa', /沙发/],
       ['bed', /床/], ['wardrobe', /衣柜|衣橱/], ['bookshelf', /书架|书柜|置物架|架子/],
-      ['cabinet', /电视柜|床头柜|边柜|橱柜|柜子|柜/], ['lamp', /落地灯|台灯|壁灯|灯/],
-      ['plant', /绿植|植物|盆栽|花盆|花瓶|花/], ['bathtub', /浴缸/], ['toilet', /马桶|坐便/],
-      ['vanity', /洗手台|洗脸台/], ['fridge', /冰箱/], ['tv', /电视/]
+      ['cabinet', /电视柜|床头柜|边柜|橱柜|柜子|柜/], ['lamp', /落地灯|台灯|壁灯|吊灯|吸顶灯|吊挂灯|灯/],
+      ['vase', /花瓶/], ['plant', /绿植|植物|盆栽|花盆|鲜?花/], ['bathtub', /浴缸/], ['toilet', /马桶|坐便/],
+      ['vanity', /洗手台|洗脸台/], ['fridge', /冰箱/], ['tv', /电视/],
+      ['mirror', /镜子|梳妆镜|圆镜|镜/], ['painting', /挂画|画框|装饰画|油画|壁画|画/],
+      ['screen', /屏风/], ['clock', /挂钟|时钟|钟表|钟/], ['cake', /蛋糕|甜点|纸杯蛋糕/],
+      ['toy', /小熊|玩偶|兔子|机器人|公仔|娃娃/], ['box', /收纳箱|收纳盒|储物箱|箱子|盒子|收纳筐/],
+      ['decor', /星星|月亮|爱心|摆件|雕塑|装饰品/]
     ];
     for (var k = 0; k < rules.length; k++) if (rules[k][1].test(text)) { out.type = rules[k][0]; break; }
+    out.lampKind = 'floor';
+    if (out.type === 'lamp') {
+      if (/吊灯|吊挂灯|悬吊|吸顶灯/.test(text)) out.lampKind = 'pendant';
+      else if (/壁灯|墙上灯|墙灯/.test(text)) out.lampKind = 'sconce';
+      else if (/台灯|床头灯|桌灯/.test(text)) out.lampKind = 'table';
+    }
     var noCyl = text.replace(/圆柱|圆腿|圆脚/g, '');
     out.isRound = /圆桌|圆凳|圆茶几|圆形|圆面|圆盘|圆几|圆沙发|圆床|圆桌面/.test(noCyl) ||
       (out.type === 'stool' && !/方凳|方/.test(noCyl)) || (out.type === 'coffee' && /圆/.test(noCyl));
@@ -2194,9 +2222,9 @@
     var text = p.text;
     if (!text) return null;
     var def = AI_DEFAULTS[p.type] || AI_DEFAULTS.table;
-    var w = aiClamp(p.w != null ? p.w : def.w, 0.2, 2.2);
-    var d = aiClamp(p.d != null ? p.d : def.d, 0.2, 2.2);
-    var h = aiClamp(p.h != null ? p.h : def.h, 0.12, 2.6);
+    var w = p.w != null ? p.w : def.w;
+    var d = p.d != null ? p.d : def.d;
+    var h = p.h != null ? p.h : def.h;
     if (p.type === 'sofa' && p.w == null) {
       if (/单人/.test(text)) w = 0.9;
       else if (/三人/.test(text)) w = 2.1;
@@ -2206,7 +2234,33 @@
       if (/单人/.test(text)) w = 1.0;
       else if (/双人/.test(text)) w = 1.6;
     }
-    if (p.isRound && p.d == null && p.w != null) d = aiClamp(w, 0.2, 2.2);
+    if (p.type === 'lamp') {
+      if (p.lampKind === 'pendant') {
+        if (p.h == null) h = 1.9;
+        if (p.w == null) { w = 0.52; d = 0.52; }
+      } else if (p.lampKind === 'sconce') {
+        if (p.h == null) h = 1.6;
+      } else if (p.lampKind === 'table') {
+        if (p.h == null) h = 0.5;
+        if (p.w == null) { w = 0.34; d = 0.34; }
+      }
+    }
+    if (p.isRound && p.d == null && p.w != null) d = w;
+    // 形容词缩放（只在没有写具体尺寸时生效）
+    var scaleWord = 1;
+    if (/迷你|小巧/.test(text)) scaleWord = 0.72;
+    else if (/大号|大型|超大/.test(text)) scaleWord = 1.3;
+    else if (/小号|小型/.test(text)) scaleWord = 0.82;
+    if (p.w == null) w *= scaleWord;
+    if (p.d == null) d *= scaleWord;
+    if (p.h == null) h *= scaleWord;
+    if (p.h == null && /高挑|加高|很高|高高的/.test(text)) h *= 1.2;
+    if (p.h == null && /矮/.test(text)) h *= 0.8;
+    if (p.w == null && /加宽|很宽|宽大/.test(text)) w *= 1.18;
+    if (p.d == null && /加厚|很厚|厚实/.test(text)) d *= 1.2;
+    w = aiClamp(w, 0.2, 2.2);
+    d = aiClamp(d, 0.2, 2.2);
+    h = aiClamp(h, 0.12, 2.6);
     var main = p.colors[0] || def.color || '#d9a474';
     var second = p.colors[1] || null;
     var third = p.colors[2] || null;
@@ -2403,12 +2457,158 @@
         }
       }
     } else if (p.type === 'lamp') {
-      var lbr = Math.max(0.1, Math.min(w * 0.45, 0.22));
-      P(1, -lbr, lbr, 0, 0.05, -lbr, lbr, legColor);
-      P(1, -0.025, 0.025, 0.05, Math.max(0.2, h - 0.28), -0.025, 0.025, legColor);
-      var shadeR = Math.max(0.12, w * 0.55);
-      var shadeH = Math.max(0.18, Math.min(0.34, h * 0.24));
-      P(1, -shadeR, shadeR, h - shadeH, h, -shadeR, shadeR, second || '#f6e5c9');
+      if (p.lampKind === 'pendant') {
+        // 吊灯：从顶部吊线垂下来，灯罩悬在半空（不落地）
+        var pShadeR = Math.max(0.14, Math.min(0.32, w * 0.5));
+        var pShadeH = Math.max(0.18, Math.min(0.34, h * 0.18));
+        var pCord = Math.max(0.2, Math.min(0.6, h * 0.28));
+        var pShadeTop = Math.max(0.55, h - pCord);
+        var pShadeBot = Math.max(0.32, pShadeTop - pShadeH);
+        P(1, -0.09, 0.09, h - 0.04, h, -0.09, 0.09, '#6b5b4f');                 // 天花吸盘
+        P(1, -0.014, 0.014, pShadeTop, h - 0.04, -0.014, 0.014, '#6b5b4f');      // 吊线
+        P(1, -pShadeR, pShadeR, pShadeBot, pShadeTop, -pShadeR, pShadeR, main);  // 灯罩
+        P(1, -pShadeR * 0.62, pShadeR * 0.62, pShadeBot - 0.03, pShadeBot + 0.02, -pShadeR * 0.62, pShadeR * 0.62, second || '#f6e5c9');
+        P(2, -pShadeR * 0.34, pShadeR * 0.34, pShadeBot - 0.16, pShadeBot - 0.02, -pShadeR * 0.34, pShadeR * 0.34, '#fff7d6'); // 灯泡
+      } else if (p.lampKind === 'sconce') {
+        // 壁灯：墙上底座 + 支臂 + 灯罩（挂在半空）
+        var wShadeR = Math.max(0.1, Math.min(0.2, w * 0.42));
+        var wShadeH = Math.max(0.16, Math.min(0.26, h * 0.16));
+        var wY = Math.max(0.9, h - 0.32);
+        P(0, -0.11, 0.11, wY - 0.14, wY + 0.14, -0.18, -0.12, '#6b5b4f');       // 墙座
+        P(0, -0.025, 0.025, wY - 0.025, wY + 0.025, -0.12, 0.14, '#6b5b4f');    // 支臂
+        P(1, -wShadeR, wShadeR, wY - 0.02, wY + wShadeH, 0.14 - wShadeR * 0.5, 0.14 + wShadeR * 1.5, second || main);
+        P(2, -0.055, 0.055, wY - 0.13, wY - 0.02, 0.16 - 0.06, 0.16 + 0.06, '#fff7d6');
+      } else if (p.lampKind === 'table') {
+        // 台灯：底座 + 灯杆 + 灯罩
+        var tbr = Math.max(0.08, w * 0.35);
+        var tshadeR = Math.max(0.11, w * 0.5);
+        var tshadeH = Math.max(0.14, h * 0.38);
+        P(1, -tbr, tbr, 0, 0.04, -tbr, tbr, legColor);
+        P(1, -0.02, 0.02, 0.04, Math.max(0.18, h - tshadeH), -0.02, 0.02, legColor);
+        P(1, -tshadeR, tshadeR, Math.max(0.18, h - tshadeH), h, -tshadeR, tshadeR, main);
+        P(1, -tshadeR * 0.62, tshadeR * 0.62, Math.max(0.18, h - tshadeH) - 0.02, Math.max(0.18, h - tshadeH) + 0.015, -tshadeR * 0.62, tshadeR * 0.62, second || '#f6e5c9');
+      } else {
+        // 落地灯
+        var lbr = Math.max(0.1, Math.min(w * 0.45, 0.22));
+        P(1, -lbr, lbr, 0, 0.05, -lbr, lbr, legColor);
+        P(1, -0.025, 0.025, 0.05, Math.max(0.2, h - 0.28), -0.025, 0.025, legColor);
+        var shadeR = Math.max(0.12, w * 0.55);
+        var shadeH = Math.max(0.18, Math.min(0.34, h * 0.24));
+        P(1, -shadeR, shadeR, h - shadeH, h, -shadeR, shadeR, second || '#f6e5c9');
+        P(1, -shadeR * 0.62, shadeR * 0.62, h - shadeH - 0.02, h - shadeH + 0.015, -shadeR * 0.62, shadeR * 0.62, '#fff7d6');
+      }
+    } else if (p.type === 'vase') {
+      var vbR = Math.max(0.06, Math.min(0.13, w * 0.36));
+      var vbH = Math.max(0.18, h * 0.62);
+      P(1, -vbR, vbR, 0, vbH * 0.45, -vbR, vbR, main);
+      P(2, -vbR * 1.2, vbR * 1.2, vbH * 0.22, vbH * 0.82, -vbR * 1.2, vbR * 1.2, main);
+      P(1, -vbR * 0.48, vbR * 0.48, vbH * 0.62, vbH, -vbR * 0.48, vbR * 0.48, toneHex(main, 0.94));
+      P(1, -0.012, 0.012, vbH, vbH + 0.22, -0.012, 0.012, '#6f8f67');
+      P(2, -0.1, 0.1, vbH + 0.14, vbH + 0.36, -0.08, 0.08, second || '#f2b6c1');
+      P(2, -0.02, 0.13, vbH + 0.08, vbH + 0.26, -0.11, 0.04, '#8fc1a8');
+    } else if (p.type === 'mirror') {
+      var mFrameT = Math.max(0.045, Math.min(0.075, w * 0.1));
+      P(0, -w / 2, w / 2, 0.06, h, -d / 2, d / 2, main);                                  // 外框
+      P(0, -w / 2 + mFrameT, w / 2 - mFrameT, 0.06 + mFrameT, h - mFrameT, d / 2 - 0.005, d / 2 + 0.02, second || '#d6eef2'); // 镜面
+      P(0, -w * 0.42, -w * 0.2, h - mFrameT * 2.4, h - mFrameT * 0.6, d / 2 + 0.021, d / 2 + 0.024, '#f4fbfd'); // 高光条
+      P(0, -w / 2 - 0.03, -w / 2 + 0.05, 0, 0.06, -d / 2 - 0.02, d / 2 + 0.02, toneHex(main, 0.8));
+      P(0, w / 2 - 0.05, w / 2 + 0.03, 0, 0.06, -d / 2 - 0.02, d / 2 + 0.02, toneHex(main, 0.8));
+    } else if (p.type === 'painting') {
+      var pFrameT = Math.max(0.045, Math.min(0.08, w * 0.09));
+      var isHang = /挂|壁/.test(text);
+      var py0 = isHang ? Math.max(0.8, h * 0.75) : 0.06, py1 = py0 + h;
+      P(0, -w / 2, w / 2, py0, py1, -0.03, 0.03, main);                                  // 画框
+      P(0, -w / 2 + pFrameT, w / 2 - pFrameT, py0 + pFrameT, py1 - pFrameT, 0.03, 0.04, second || '#f6e5c9'); // 画布
+      P(2, -w * 0.28, w * 0.28, py0 + pFrameT + (h - pFrameT * 2) * 0.2, py1 - pFrameT - (h - pFrameT * 2) * 0.42, 0.04, 0.045, third || '#e58d74');
+      P(0, -w * 0.34, w * 0.34, py0 + pFrameT + (h - pFrameT * 2) * 0.72, py1 - pFrameT - (h - pFrameT * 2) * 0.18, 0.04, 0.045, third || '#7ab8b0');
+      if (!isHang) P(0, -w * 0.3, w * 0.3, 0, 0.06, -0.14, 0.14, toneHex(main, 0.8));
+    } else if (p.type === 'screen') {
+      var panelW = Math.max(0.12, w / 3 - 0.015);
+      var offs = [-w / 2 + panelW / 2, 0, w / 2 - panelW / 2];
+      var cols3 = [main, second || toneHex(main, 0.92), third || toneHex(main, 0.82)];
+      for (var si3 = 0; si3 < 3; si3++) {
+        var zOff = (si3 - 1) * 0.05;
+        P(0, offs[si3] - panelW / 2, offs[si3] + panelW / 2, 0.04, h, zOff - 0.03, zOff + 0.03, cols3[si3]);
+        P(0, offs[si3] - panelW / 2 + 0.035, offs[si3] + panelW / 2 - 0.035, 0.1, h - 0.08, zOff + 0.03, zOff + 0.036, toneHex(cols3[si3], 0.9));
+      }
+      P(1, -w / 2 + 0.06, w / 2 - 0.06, 0, 0.04, -0.09, -0.03, legColor);
+      P(1, -w / 2 + 0.06, w / 2 - 0.06, 0, 0.04, 0.03, 0.09, legColor);
+    } else if (p.type === 'box') {
+      var lidH = Math.max(0.04, Math.min(0.07, h * 0.18));
+      P(0, -w / 2, w / 2, 0, h - lidH, -d / 2, d / 2, main);
+      P(0, -w / 2 - 0.012, w / 2 + 0.012, h - lidH, h, -d / 2 - 0.012, d / 2 + 0.012, second || toneHex(main, 0.92));
+      P(0, -w * 0.16, w * 0.16, h, h + 0.045, -d * 0.06, d * 0.06, legColor); // 提手
+      P(0, -w * 0.02, w * 0.02, 0, h - lidH, d / 2 - 0.002, d / 2 + 0.012, toneHex(main, 0.85)); // 扣带
+    } else if (p.type === 'clock') {
+      var cr3 = aiClamp(Math.max(w, h) * 0.5, 0.14, 0.32);
+      var cy3 = 1.42;
+      P(2, -cr3, cr3, cy3 - cr3, cy3 + cr3, -0.035, 0.035, main);            // 外框
+      P(2, -cr3 + 0.035, cr3 - 0.035, cy3 - cr3 + 0.035, cy3 + cr3 - 0.035, 0.02, 0.052, second || '#fbf3e4'); // 表盘
+      P(0, -0.012, 0.012, cy3, cy3 + cr3 * 0.55, 0.052, 0.062, '#5b514a');   // 分针
+      P(0, -0.012, cr3 * 0.42, cy3 - 0.012, cy3 + 0.012, 0.052, 0.062, '#5b514a'); // 时针
+      P(2, -0.03, 0.03, cy3 - 0.03, cy3 + 0.03, 0.052, 0.072, '#e9826d');    // 中心轴
+    } else if (p.type === 'cake') {
+      var plateR = Math.max(w * 0.5, 0.16);
+      P(1, -plateR, plateR, 0, 0.025, -plateR, plateR, '#fbf3e4');
+      var tierH = Math.max(0.1, (h - 0.06) * 0.55);
+      P(1, -w * 0.4, w * 0.4, 0.025, 0.025 + tierH, -d * 0.4, d * 0.4, main);
+      P(1, -w * 0.29, w * 0.29, 0.025 + tierH, h, -d * 0.29, d * 0.29, second || '#fbf3e4');
+      P(2, -0.04, 0.04, h, h + 0.08, -0.04, 0.04, '#e9826d');
+      P(2, -w * 0.26, -w * 0.18, h - 0.03, h + 0.05, -0.02, 0.06, third || '#f3b55c');
+    } else if (p.type === 'toy') {
+      var isRobot = /机器人/.test(text);
+      if (isRobot) {
+        P(0, -w * 0.34, w * 0.34, 0.12, h * 0.62, -d * 0.28, d * 0.28, main);            // 身体
+        P(0, -w * 0.28, w * 0.28, h * 0.62, h * 0.9, -d * 0.28, d * 0.28, second || toneHex(main, 1.08)); // 头
+        P(2, -w * 0.17, -w * 0.07, h * 0.74, h * 0.84, d * 0.26, d * 0.33, '#5b514a');
+        P(2, w * 0.07, w * 0.17, h * 0.74, h * 0.84, d * 0.26, d * 0.33, '#5b514a');
+        P(1, -0.012, 0.012, h * 0.9, h + 0.08, -0.012, 0.012, '#5b514a');
+        P(2, -0.035, 0.035, h + 0.06, h + 0.13, -0.035, 0.035, '#e9826d');
+        P(0, -w * 0.48, -w * 0.34, 0.12, h * 0.52, -d * 0.16, d * 0.16, main);
+        P(0, w * 0.34, w * 0.48, 0.12, h * 0.52, -d * 0.16, d * 0.16, main);
+        P(0, -w * 0.3, -w * 0.06, 0, 0.14, -d * 0.18, d * 0.18, main);
+        P(0, w * 0.06, w * 0.3, 0, 0.14, -d * 0.18, d * 0.18, main);
+      } else {
+        // 小熊 / 兔子玩偶：头、身体、耳朵、手、脚都用球体/椭球拼
+        var bR = Math.max(0.12, Math.min(w * 0.38, 0.22));
+        var headY = Math.max(h * 0.62, 0.38 + bR);
+        var isBunny = /兔/.test(text);
+        P(2, -bR * 1.1, bR * 1.1, 0.04, 0.04 + bR * 2.1, -bR * 0.85, bR * 0.85, main);       // 身体
+        P(2, -bR * 0.9, bR * 0.9, headY - bR * 0.85, headY + bR * 0.85, -bR * 0.8, bR * 0.8, main); // 头
+        P(2, -bR * 0.6, bR * 0.6, headY - bR * 0.7, headY - bR * 0.05, bR * 0.55, bR * 0.92, second || '#fbf3e4'); // 嘴部
+        P(2, -bR * 0.14, bR * 0.14, headY - bR * 0.32, headY - bR * 0.06, bR * 0.84, bR * 1.06, '#5b514a');
+        P(2, -bR * 0.62, -bR * 0.36, headY + bR * 0.06, headY + bR * 0.28, bR * 0.72, bR * 0.9, '#5b514a');
+        P(2, bR * 0.36, bR * 0.62, headY + bR * 0.06, headY + bR * 0.28, bR * 0.72, bR * 0.9, '#5b514a');
+        if (isBunny) {
+          P(2, -bR * 0.72, -bR * 0.28, headY + bR * 0.6, headY + bR * 1.9, -bR * 0.35, bR * 0.1, main);
+          P(2, bR * 0.28, bR * 0.72, headY + bR * 0.6, headY + bR * 1.9, -bR * 0.35, bR * 0.1, main);
+        } else {
+          P(2, -bR * 0.98, -bR * 0.52, headY + bR * 0.45, headY + bR * 0.92, -bR * 0.3, bR * 0.2, main);
+          P(2, bR * 0.52, bR * 0.98, headY + bR * 0.45, headY + bR * 0.92, -bR * 0.3, bR * 0.2, main);
+        }
+        P(2, -bR * 1.32, -bR * 0.86, headY - bR * 0.85, headY - bR * 0.25, -bR * 0.25, bR * 0.35, main); // 手
+        P(2, bR * 0.86, bR * 1.32, headY - bR * 0.85, headY - bR * 0.25, -bR * 0.25, bR * 0.35, main);
+        P(2, -bR * 0.9, -bR * 0.28, 0, bR * 0.5, bR * 0.2, bR * 0.95, main);  // 脚
+        P(2, bR * 0.28, bR * 0.9, 0, bR * 0.5, bR * 0.2, bR * 0.95, main);
+      }
+    } else if (p.type === 'decor') {
+      if (/月亮/.test(text)) {
+        P(2, -w * 0.5, w * 0.5, 0.06, 0.06 + w, -w * 0.28, w * 0.28, main);
+        P(2, w * 0.02, w * 0.56, 0.06 + w * 0.18, 0.06 + w * 1.02, -w * 0.4, w * 0.4, '#faf3e3'); // 咬出月牙
+        P(0, -w * 0.08, w * 0.08, 0, 0.07, -w * 0.08, w * 0.08, legColor);
+      } else if (/爱心|心/.test(text)) {
+        P(2, -w * 0.45, 0.0, 0.16, 0.6, -w * 0.24, w * 0.24, main);
+        P(2, 0.0, w * 0.45, 0.16, 0.6, -w * 0.24, w * 0.24, main);
+        P(2, -w * 0.3, w * 0.3, 0.0, 0.42, -w * 0.24, w * 0.24, main);
+        P(0, -w * 0.06, w * 0.06, 0, 0.06, -w * 0.06, w * 0.06, legColor);
+      } else {
+        // 星星 / 通用摆件：十字星 + 中心球
+        var sr3 = Math.max(0.1, w * 0.45);
+        P(0, -sr3, sr3, 0.18 + sr3 * 0.6, 0.18 + sr3 * 1.1, -0.04, 0.04, main);
+        P(0, -0.04, 0.04, 0.06, 0.18 + sr3 * 1.7, -0.04, 0.04, main);
+        P(2, -sr3 * 0.32, sr3 * 0.32, 0.18 + sr3 * 0.65, 0.18 + sr3 * 1.29, -0.09, 0.09, second || '#f3b55c');
+        P(1, -0.06, 0.06, 0, 0.1, -0.06, 0.06, legColor);
+      }
     } else if (p.type === 'plant') {
       var potH = Math.max(0.16, Math.min(0.32, h * 0.35));
       var potR = Math.max(0.1, Math.min(w * 0.45, 0.22));
@@ -2443,6 +2643,21 @@
       addLegs(4, w, d, 0, h * 0.88, 0.06, 0, legColor);
     }
 
+    // 可叠加的小部件（不局限于固定模板）
+    if (/轮子|滚轮|滑轮|带轮/.test(text) && p.type !== 'lamp') {
+      var wr = aiClamp(Math.min(w, d) * 0.15, 0.05, 0.09);
+      var wxp = Math.max(0.02, w / 2 - wr * 0.7), wzp = Math.max(0.02, d / 2 - wr * 0.7);
+      var wCol = '#5b514a';
+      P(2, -wxp - wr, -wxp + wr, 0, wr * 2, -wzp - wr, -wzp + wr, wCol);
+      P(2, wxp - wr, wxp + wr, 0, wr * 2, -wzp - wr, -wzp + wr, wCol);
+      P(2, -wxp - wr, -wxp + wr, 0, wr * 2, wzp - wr, wzp + wr, wCol);
+      P(2, wxp - wr, wxp + wr, 0, wr * 2, wzp - wr, wzp + wr, wCol);
+    }
+    if (/耳朵|猫耳|兔耳/.test(text) && (p.type === 'chair' || p.type === 'sofa' || p.type === 'bed' || p.type === 'stool' || p.type === 'box')) {
+      var er = aiClamp(Math.min(w, 0.5) * 0.12, 0.035, 0.07);
+      P(2, -w * 0.32 - er, -w * 0.32 + er, h, h + er * 2.2, -er, er, main);
+      P(2, w * 0.32 - er, w * 0.32 + er, h, h + er * 2.2, -er, er, main);
+    }
     if (!parts.length) P(0, -0.25, 0.25, 0, 0.4, -0.25, 0.25, main);
     var norm = [];
     for (var ii = 0; ii < parts.length && ii < 80; ii++) {
@@ -2452,10 +2667,14 @@
       nb[7] = norm.length;
       norm.push(nb);
     }
+    var lampName = p.lampKind === 'pendant' ? '吊灯' : (p.lampKind === 'sconce' ? '壁灯' : (p.lampKind === 'table' ? '台灯' : '落地灯'));
     var typeNames = {
       table: p.isRound ? '小圆桌' : '小桌子', coffee: '茶几', desk: '书桌', chair: '椅子', stool: '小凳子',
-      sofa: '沙发', bed: '床', wardrobe: '衣柜', bookshelf: '书架', cabinet: '小柜子', lamp: '落地灯',
-      plant: '盆栽', bathtub: '浴缸', toilet: '马桶', vanity: '洗手台', fridge: '冰箱', tv: '电视'
+      sofa: '沙发', bed: '床', wardrobe: '衣柜', bookshelf: '书架', cabinet: '小柜子', lamp: lampName,
+      plant: '盆栽', bathtub: '浴缸', toilet: '马桶', vanity: '洗手台', fridge: '冰箱', tv: '电视',
+      mirror: '镜子', painting: '装饰画', screen: '屏风', box: '收纳箱', clock: '挂钟', cake: '蛋糕',
+      toy: /机器人/.test(text) ? '机器人' : (/兔/.test(text) ? '兔子玩偶' : '小熊玩偶'), vase: '花瓶',
+      decor: /月亮/.test(text) ? '月亮摆件' : (/爱心|心/.test(text) ? '爱心摆件' : '星星摆件')
     };
     var nm = (p.colorWord || '') + (typeNames[p.type] || '自定义家具');
     if (nm.length > 20) nm = nm.slice(0, 20);
