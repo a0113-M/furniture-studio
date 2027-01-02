@@ -92,17 +92,20 @@
   .stage-color.disabled { opacity: .45; pointer-events: none; }
   .stage-edit-bar {
     position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3;
-    display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none;
-    padding: 4px 6px; border-radius: 999px; background: rgba(255,249,239,.9); border: 1.5px solid #ead9c1;
-    box-shadow: 0 3px 10px rgba(90,60,35,.12);
+    display: flex; align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 2px; max-width: calc(100% - 10px);
+    overflow-x: auto; scrollbar-width: none; padding: 4px 5px; border-radius: 999px;
+    background: rgba(255,249,239,.92); border: 1.5px solid #ead9c1; box-shadow: 0 3px 10px rgba(90,60,35,.12);
   }
   .stage-edit-bar::-webkit-scrollbar { display: none; }
+  .se-layer { flex: none; font-size: 9.5px; font-weight: 800; color: #6b5648; padding: 0 2px; white-space: nowrap; }
+  .se-sep { width: 1px; height: 16px; background: #e4d5bf; margin: 0 1px; flex: none; }
   .se-btn {
-    flex: none; height: 28px; padding: 0 8px; border-radius: 9px; border: 1.5px solid #e4d5bf; background: #fffdf8;
-    color: #5b4633; font-size: 10.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+    flex: none; height: 26px; padding: 0 4px; min-width: 24px; border-radius: 8px; border: 1.5px solid #e4d5bf; background: #fffdf8;
+    color: #5b4633; font-size: 9.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
   }
   .se-btn:active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
   .se-btn:disabled { opacity: .38; pointer-events: none; }
+  .se-btn.danger { background: #fbe8e1; border-color: #efc9bb; color: #b5452e; }
   .view-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px 0; }
   .view-bar .label { font-size: 10.5px; font-weight: 800; color: #8a7662; }
   .view-chip {
@@ -161,16 +164,9 @@
     height: 26px; padding: 0 10px; border-radius: 999px; background: #f3b55c; color: #fffaf0; font-size: 11px; font-weight: 800; flex: none;
   }
   .stage-hint {
-    position: absolute; left: 12px; right: 12px; bottom: 84px; text-align: center;
+    position: absolute; left: 12px; right: 12px; bottom: 44px; text-align: center;
     font-size: 9.5px; font-weight: 700; line-height: 1.35; color: #8d7b67; pointer-events: none;
   }
-  .stage-layer-bar {
-    position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 3;
-    display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px;
-    background: rgba(255,249,239,.9); border: 1.5px solid #ead9c1; box-shadow: 0 3px 8px rgba(90,60,35,.1);
-  }
-  .stage-layer-bar strong { font-size: 10px; font-weight: 800; color: #6b5648; padding: 0 3px; white-space: nowrap; }
-  .stage-layer-bar .se-btn { height: 26px; padding: 0 8px; }
   .panel-toggle {
     flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px;
     background: #f8f2e8; border-top: 1px solid #e4d4bd; border-bottom: 1px solid #e4d4bd;
@@ -258,6 +254,12 @@
   }
   .part-body .fields { gap: 6px; }
   .part-body .field input[type=number] { -moz-appearance: textfield; }
+  .param-row {
+    display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 700; color: #8a7763; margin-top: 6px;
+  }
+  .param-row > span { flex: none; min-width: 56px; }
+  .param-row input[type=range] { flex: 1; min-width: 0; height: 20px; accent-color: #d9963c; }
+  .param-row b { flex: none; min-width: 38px; text-align: right; font-size: 10px; font-weight: 800; color: #6b5644; }
   .part-row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .part-row2 + .part-row2 { margin-top: 6px; }
   .color-field { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; color: #8a7763; }
@@ -353,19 +355,20 @@
       <button class="stage-btn" id="aiBtn" type="button" title="输入描述，自动生成家具模型">AI 生成</button>
     </div>
     <div class="stage-edit-bar" id="stageEditBar" aria-label="画布快捷编辑">
+      <span class="se-layer" id="stageLayer">层级 -</span>
+      <button class="se-btn" id="stageLayerDownBtn" type="button" title="下移一层（数字越小越靠下）" disabled>↓层</button>
+      <button class="se-btn" id="stageLayerUpBtn" type="button" title="上移一层（数字越大越靠上）" disabled>↑层</button>
+      <span class="se-sep"></span>
       <button class="se-btn" type="button" data-move="left" title="左移 5cm">←</button>
       <button class="se-btn" type="button" data-move="right" title="右移 5cm">→</button>
       <button class="se-btn" type="button" data-move="back" title="向后 5cm">后↑</button>
       <button class="se-btn" type="button" data-move="front" title="向前 5cm">前↓</button>
       <button class="se-btn" type="button" data-move="up" title="升高 5cm">升↑</button>
       <button class="se-btn" type="button" data-move="down" title="降低 5cm">降↓</button>
-      <button class="se-btn" id="stageRotateBtn" type="button" title="把选中部件水平旋转 90°">↻ 旋转</button>
+      <span class="se-sep"></span>
+      <button class="se-btn" id="stageRotateBtn" type="button" title="把选中部件水平旋转 90°">↻</button>
       <button class="se-btn" id="stageDupBtn" type="button" title="复制选中部件">复制</button>
-    </div>
-    <div class="stage-layer-bar" id="stageLayerBar" aria-label="部件层级">
-      <strong id="stageLayer">层级 -</strong>
-      <button class="se-btn" id="stageLayerDownBtn" type="button" title="把选中部件往下层移" disabled>↓ 下层</button>
-      <button class="se-btn" id="stageLayerUpBtn" type="button" title="把选中部件往上层移" disabled>↑ 上层</button>
+      <button class="se-btn danger" id="stageDelBtn" type="button" title="删除选中部件">删除</button>
     </div>
     <div class="ro-banner" id="roBanner" hidden>
       <span>只读预览 · 只有管理员可以编辑</span>
@@ -440,7 +443,9 @@
         <select class="shape-sel" id="newShapeSel" hidden title="新加部件的形状">
           <option value="0">方块</option>
           <option value="1">圆柱</option>
+          <option value="3">圆锥</option>
           <option value="2">球体</option>
+          <option value="4">扇型</option>
         </select>
         <button class="btn primary" id="newFurniBtn" type="button" disabled>＋ 新建自定义家具</button>
         <span class="hint-text" id="editHint">点方块选中后用方向键移动；层级在上方调整，颜色 / 复制 / 删除在下方</span>
@@ -523,7 +528,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script>window.FURNI_API_BASE = "";</script>
-<script src="github-config.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="github-config.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

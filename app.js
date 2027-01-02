@@ -227,28 +227,67 @@
       if (b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]))) {
         layer = Math.max(0, Math.min(599, Math.round(Number(b[7]))));
       }
-      // 第 9 位是可选的形状：0 方块（默认）、1 圆柱、2 球
+      // 第 9 位是可选的形状：0 方块（默认）、1 圆柱/圆台、2 球、3 圆锥/圆台、4 扇型
+      // 第 10 位起是形状参数：圆柱/圆锥 = 顶面大小比例；扇型 = 角度、内圈比例、朝向
       var shape = 0;
       if (b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) {
         var sv = Math.round(Number(b[8]));
-        if (sv >= 1 && sv <= 2) shape = sv;
+        if (sv >= 1 && sv <= 4) shape = sv;
       }
       if (layer !== null || shape) row.push(layer === null ? 0 : layer);
-      if (shape) row.push(shape);
+      if (shape) {
+        row.push(shape);
+        if (shape === 1 || shape === 3) {
+          var topRatio = (shape === 3 ? 0 : 1);
+          if (b.length >= 10 && b[9] !== null && b[9] !== '' && isFinite(Number(b[9]))) topRatio = Number(b[9]);
+          topRatio = Math.max(shape === 3 ? 0 : 0.02, Math.min(1, topRatio));
+          row.push(Math.round(topRatio * 1000) / 1000);
+        } else if (shape === 4) {
+          var fa = (b.length >= 10 && isFinite(Number(b[9]))) ? Number(b[9]) : 180;
+          var fi = (b.length >= 11 && isFinite(Number(b[10]))) ? Number(b[10]) : 0;
+          var fo = (b.length >= 12 && isFinite(Number(b[11]))) ? Number(b[11]) : 0;
+          fa = Math.max(10, Math.min(340, fa));
+          fi = Math.max(0, Math.min(0.9, fi));
+          fo = ((Math.round(fo) % 4) + 4) % 4;
+          row.push(Math.round(fa * 10) / 10, Math.round(fi * 1000) / 1000, fo);
+        }
+      }
       out.push(row);
       if (out.length >= 600) break;
     }
     return out;
   }
   function shapeOf(b) {
-    return (Array.isArray(b) && b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
+    if (!(Array.isArray(b) && b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8])))) return 0;
+    var sh = Math.round(Number(b[8]));
+    return (sh >= 1 && sh <= 4) ? sh : 0;
+  }
+  function shapeParams(b) {
+    var sh = shapeOf(b);
+    if (sh === 1 || sh === 3) {
+      var tr = (b.length >= 10 && b[9] !== null && b[9] !== '' && isFinite(Number(b[9]))) ? Number(b[9]) : (sh === 3 ? 0 : 1);
+      return { top: Math.max(sh === 3 ? 0 : 0.02, Math.min(1, tr)) };
+    }
+    if (sh === 4) {
+      var fa = (b.length >= 10 && isFinite(Number(b[9]))) ? Number(b[9]) : 180;
+      var fi = (b.length >= 11 && isFinite(Number(b[10]))) ? Number(b[10]) : 0;
+      var fo = (b.length >= 12 && isFinite(Number(b[11]))) ? Number(b[11]) : 0;
+      return { angle: Math.max(10, Math.min(340, fa)), inner: Math.max(0, Math.min(0.9, fi)), orient: ((Math.round(fo) % 4) + 4) % 4 };
+    }
+    return null;
   }
   function buildBoxRow(o, x0, x1, y0, y1, z0, z1) {
     function r(v) { return Math.round(v * 1000) / 1000; }
     var row = [r(x0), r(x1), r(y0), r(y1), r(z0), r(z1), /^#[0-9a-fA-F]{6}$/.test(o[6]) ? o[6] : '#cccccc'];
     if (o.length >= 8 && o[7] !== null && o[7] !== '' && isFinite(Number(o[7]))) row.push(o[7]);
     var sh = shapeOf(o);
-    if (sh) { if (row.length < 8) row.push(0); row.push(sh); }
+    if (sh) {
+      if (row.length < 8) row.push(0);
+      row.push(sh);
+      var sp = shapeParams(o);
+      if (sh === 1 || sh === 3) row.push(sp.top);
+      else if (sh === 4) row.push(sp.angle, sp.inner, sp.orient);
+    }
     return row;
   }
   function normalizeCustomMap(raw) {
@@ -414,6 +453,7 @@
   var stageEditBar = $('stageEditBar');
   var stageRotateBtn = $('stageRotateBtn');
   var stageDupBtn = $('stageDupBtn');
+  var stageDelBtn = $('stageDelBtn');
   var stageLayer = $('stageLayer');
   var stageLayerUpBtn = $('stageLayerUpBtn');
   var stageLayerDownBtn = $('stageLayerDownBtn');
@@ -474,12 +514,17 @@
       var cs = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       for (var c = 0; c < 4; c++) { var q = rotXZ(cs[c][0], cs[c][1], rot); xs.push(q[0]); zs.push(q[1]); }
       var hasLayer = b.length >= 8 && b[7] !== null && b[7] !== '' && isFinite(Number(b[7]));
-      var shapeVal = (b.length >= 9 && b[8] !== null && b[8] !== '' && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
+      var shapeVal = shapeOf(b);
+      var sp = shapeParams(b);
       out.push({
         x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: y0, y1: y1,
         z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), color: /^#[0-9a-fA-F]{6}$/.test(b[6]) ? b[6] : '#cccccc',
         layer: hasLayer ? Math.round(Number(b[7])) : NaN,
-        shape: shapeVal === 1 || shapeVal === 2 ? shapeVal : 0,
+        shape: shapeVal,
+        topRatio: sp && sp.top != null ? sp.top : 1,
+        fanAngle: sp && sp.angle != null ? sp.angle : 180,
+        fanInner: sp && sp.inner != null ? sp.inner : 0,
+        fanOrient: sp && sp.orient != null ? ((sp.orient + rot) % 4) : 0,
         idx: i
       });
     }
@@ -623,6 +668,28 @@
       else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
       c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
     }
+    function drawPolyGrad2(p2, cTop, cBot, lw, stroke, noStroke) {
+      if (!p2.length) return;
+      c2.beginPath();
+      c2.moveTo(p2[0][0], p2[0][1]);
+      var mnY = p2[0][1], mxY = p2[0][1];
+      for (var k2 = 1; k2 < p2.length; k2++) {
+        c2.lineTo(p2[k2][0], p2[k2][1]);
+        if (p2[k2][1] < mnY) mnY = p2[k2][1];
+        if (p2[k2][1] > mxY) mxY = p2[k2][1];
+      }
+      c2.closePath();
+      if (!wire) {
+        var g = c2.createLinearGradient(0, mnY, 0, Math.max(mnY + 0.01, mxY));
+        g.addColorStop(0, cTop); g.addColorStop(1, cBot);
+        c2.fillStyle = g; c2.fill();
+      } else {
+        c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill();
+      }
+      if (!noStroke) {
+        c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
+      }
+    }
     function projEllipse(cx, y, cz, rx, ry, rz) {
       var C = proj(cx, y, cz);
       var px = proj(cx + rx, y, cz), py = proj(cx, y + ry, cz), pz = proj(cx, y, cz + rz);
@@ -656,41 +723,128 @@
       c2.beginPath();
       c2.ellipse(e.x, e.y, Math.max(0.01, e.r1), Math.max(0.01, e.r2), e.ang, 0, TAU);
     }
-    function drawCylinder2(bx, lw, stroke) {
+    // 圆柱 / 圆台 / 圆锥：topRatio=1 圆柱，0 圆锥，中间值为圆台
+    function drawTaperCyl2(bx, topRatio, lw, stroke) {
       var cx = (bx.x0 + bx.x1) / 2, cz = (bx.z0 + bx.z1) / 2;
       var rx = (bx.x1 - bx.x0) / 2, rz = (bx.z1 - bx.z0) / 2;
-      var top = projEllipse(cx, bx.y1, cz, rx, 0, rz);
+      var tr = Math.max(0, Math.min(1, topRatio));
+      var top = tr >= 0.02 ? projEllipse(cx, bx.y1, cz, rx * tr, 0, rz * tr) : null;
       var bot = projEllipse(cx, bx.y0, cz, rx, 0, rz);
       var pts = [];
-      for (var k = 0; k < 28; k++) { var t = k / 28 * TAU; pts.push(ellipsePt(top, t)); pts.push(ellipsePt(bot, t)); }
+      for (var k = 0; k < 28; k++) { var t = k / 28 * TAU; pts.push(ellipsePt(bot, t)); }
+      if (top) { for (var k2 = 0; k2 < 28; k2++) { var t2 = k2 / 28 * TAU; pts.push(ellipsePt(top, t2)); } }
+      else pts.push(proj(cx, bx.y1, cz));
       var hull = convexHull(pts);
+      var mnY = Infinity, mxY = -Infinity;
+      for (var hp = 0; hp < hull.length; hp++) { if (hull[hp][1] < mnY) mnY = hull[hp][1]; if (hull[hp][1] > mxY) mxY = hull[hp][1]; }
       c2.beginPath();
       c2.moveTo(hull[0][0], hull[0][1]);
       for (var h = 1; h < hull.length; h++) c2.lineTo(hull[h][0], hull[h][1]);
       c2.closePath();
-      if (!wire) { c2.fillStyle = shadeHex(bx.color, 0.84); c2.fill(); }
-      else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
+      if (!wire) {
+        var gs = c2.createLinearGradient(0, mnY, 0, Math.max(mnY + 0.01, mxY));
+        gs.addColorStop(0, shadeHex(bx.color, 1.04)); gs.addColorStop(0.55, bx.color); gs.addColorStop(1, shadeHex(bx.color, 0.73));
+        c2.fillStyle = gs; c2.fill();
+      } else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
       c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
-      pathEllipse(top);
-      if (!wire) { c2.fillStyle = shadeHex(bx.color, 1.08); c2.fill(); }
-      else { c2.fillStyle = 'rgba(255,252,246,.08)'; c2.fill(); }
-      c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.stroke();
+      if (top) {
+        pathEllipse(top);
+        if (!wire) {
+          var gt = c2.createLinearGradient(top.x - top.r1, top.y, top.x + top.r1, top.y);
+          gt.addColorStop(0, shadeHex(bx.color, 1.18)); gt.addColorStop(1, shadeHex(bx.color, 1.04));
+          c2.fillStyle = gt; c2.fill();
+        } else { c2.fillStyle = 'rgba(255,252,246,.08)'; c2.fill(); }
+        c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.stroke();
+      }
     }
     function drawSphere2(bx, lw, stroke) {
       var cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2, cz = (bx.z0 + bx.z1) / 2;
       var rx = (bx.x1 - bx.x0) / 2, ry = (bx.y1 - bx.y0) / 2, rz = (bx.z1 - bx.z0) / 2;
       var e = projEllipse(cx, cy, cz, rx, ry, rz);
       pathEllipse(e);
-      if (!wire) { c2.fillStyle = shadeHex(bx.color, 1.02); c2.fill(); }
-      else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
+      if (!wire) {
+        var gr = c2.createRadialGradient(e.x - e.r1 * 0.34, e.y - e.r2 * 0.36, Math.max(1, e.r1 * 0.08), e.x, e.y, Math.max(e.r1, e.r2) * 1.12);
+        gr.addColorStop(0, shadeHex(bx.color, 1.22)); gr.addColorStop(0.48, shadeHex(bx.color, 1.02)); gr.addColorStop(1, shadeHex(bx.color, 0.74));
+        c2.fillStyle = gr; c2.fill();
+      } else { c2.fillStyle = 'rgba(255,252,246,.05)'; c2.fill(); }
       c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
       if (!wire) {
         c2.save();
         pathEllipse(e); c2.clip();
-        pathEllipse({ x: e.x - e.r1 * 0.28, y: e.y - e.r2 * 0.30, r1: Math.max(1, e.r1 * 0.32), r2: Math.max(1, e.r2 * 0.24), ang: e.ang });
-        c2.fillStyle = 'rgba(255,255,255,.32)'; c2.fill();
+        pathEllipse({ x: e.x + e.r1 * 0.3, y: e.y + e.r2 * 0.35, r1: Math.max(1, e.r1 * 0.75), r2: Math.max(1, e.r2 * 0.6), ang: e.ang });
+        c2.fillStyle = 'rgba(70,45,30,.10)'; c2.fill();
+        pathEllipse({ x: e.x - e.r1 * 0.28, y: e.y - e.r2 * 0.3, r1: Math.max(1, e.r1 * 0.3), r2: Math.max(1, e.r2 * 0.2), ang: e.ang });
+        c2.fillStyle = 'rgba(255,255,255,.38)'; c2.fill();
         c2.restore();
         pathEllipse(e); c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.stroke();
+      }
+    }
+    // 扇型：带高度的扇形 / 圆环扇形柱体（角度、内圈比例、朝向可调）
+    function drawFan2(bx, lw, stroke) {
+      var cx = (bx.x0 + bx.x1) / 2, cz = (bx.z0 + bx.z1) / 2;
+      var rx = (bx.x1 - bx.x0) / 2, rz = (bx.z1 - bx.z0) / 2;
+      var A = Math.max(10, Math.min(340, bx.fanAngle != null ? bx.fanAngle : 180)) * Math.PI / 180;
+      var inner = Math.max(0, Math.min(0.9, bx.fanInner != null ? bx.fanInner : 0));
+      var orient = bx.fanOrient || 0;
+      var phi0 = -A / 2, phi1 = A / 2;
+      var segs = Math.max(6, Math.ceil(A / (Math.PI / 18)));
+      function fanPt(phi, ratio) {
+        var dx = rx * ratio * Math.sin(phi), dz = rz * ratio * Math.cos(phi);
+        var r = rotXZ(dx, dz, orient);
+        return [cx + r[0], cz + r[1]];
+      }
+      var outline = [];
+      if (inner > 0.01) {
+        for (var i = 0; i <= segs; i++) outline.push(fanPt(phi0 + (phi1 - phi0) * i / segs, 1));
+        for (var j = segs; j >= 0; j--) outline.push(fanPt(phi0 + (phi1 - phi0) * j / segs, inner));
+      } else {
+        outline.push([cx, cz]);
+        for (var k = 0; k <= segs; k++) outline.push(fanPt(phi0 + (phi1 - phi0) * k / segs, 1));
+      }
+      var area2 = 0;
+      for (var ai = 0; ai < outline.length; ai++) {
+        var pa = outline[ai], pb = outline[(ai + 1) % outline.length];
+        area2 += pa[0] * pb[1] - pb[0] * pa[1];
+      }
+      var ccw = area2 > 0;
+      var walls = [];
+      for (var wi = 0; wi < outline.length; wi++) {
+        var p0 = outline[wi], p1 = outline[(wi + 1) % outline.length];
+        var ex = p1[0] - p0[0], ez = p1[1] - p0[1];
+        var elen = Math.sqrt(ex * ex + ez * ez);
+        if (elen < 1e-5) continue;
+        var nx = ccw ? ez / elen : -ez / elen;
+        var nz = ccw ? -ex / elen : ex / elen;
+        var vis = nx * CAM_X + nz * CAM_Z;
+        if (vis <= 0.015) continue;
+        walls.push({ p0: p0, p1: p1, nx: nx, nz: nz, depth: ((p0[0] + p1[0]) / 2) * CAM_X + ((p0[1] + p1[1]) / 2) * CAM_Z });
+      }
+      walls.sort(function (a, b) { return a.depth - b.depth; });
+      for (var w = 0; w < walls.length; w++) {
+        var wl = walls[w];
+        var q = [proj(wl.p0[0], bx.y0, wl.p0[1]), proj(wl.p1[0], bx.y0, wl.p1[1]), proj(wl.p1[0], bx.y1, wl.p1[1]), proj(wl.p0[0], bx.y1, wl.p0[1])];
+        var f = 0.8 + 0.12 * Math.abs(wl.nz);
+        drawPolyGrad2(q, shadeHex(bx.color, f + 0.04), shadeHex(bx.color, f - 0.08), lw, stroke, true);
+        // 只画底部弧线，不画相邻面之间的竖线（避免一条条竖纹）
+        var b0 = proj(wl.p0[0], bx.y0, wl.p0[1]), b1 = proj(wl.p1[0], bx.y0, wl.p1[1]);
+        c2.beginPath(); c2.moveTo(b0[0], b0[1]); c2.lineTo(b1[0], b1[1]);
+        c2.strokeStyle = stroke || INK; c2.lineWidth = lw; c2.lineCap = 'round'; c2.stroke();
+      }
+      var topPts = [];
+      for (var ti = 0; ti < outline.length; ti++) topPts.push(proj(outline[ti][0], bx.y1, outline[ti][1]));
+      drawPolyGrad2(topPts, shadeHex(bx.color, 1.15), shadeHex(bx.color, 1.02), lw, stroke);
+      // 顶面内侧加一条浅色高光边
+      if (!wire && topPts.length > 2) {
+        c2.beginPath();
+        var hiPts = [];
+        for (var hj = 0; hj < outline.length; hj++) {
+          var ox = cx + (outline[hj][0] - cx) * 0.86, oz = cz + (outline[hj][1] - cz) * 0.86;
+          hiPts.push(proj(ox, bx.y1, oz));
+        }
+        c2.moveTo(hiPts[0][0], hiPts[0][1]);
+        for (var hk = 1; hk < hiPts.length; hk++) c2.lineTo(hiPts[hk][0], hiPts[hk][1]);
+        c2.closePath();
+        c2.strokeStyle = 'rgba(255,255,255,.28)'; c2.lineWidth = Math.max(0.8, lw * 0.55); c2.stroke();
       }
     }
     for (var bi = 0; bi < boxes.length; bi++) {
@@ -698,18 +852,18 @@
       var isHi = hi === bx.idx;
       var lw = isHi ? lwBase + 0.7 : lwBase;
       var stroke = isHi ? '#c4633c' : INK;
-      var top = shadeHex(bx.color, 1.06), zc = bx.color, xc = shadeHex(bx.color, 0.83);
       bx.polys = {
         x: projPoly([[bx.x1, bx.y0, bx.z0], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x1, bx.y1, bx.z0]]),
         z: projPoly([[bx.x0, bx.y0, bx.z1], [bx.x1, bx.y0, bx.z1], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]]),
         top: projPoly([[bx.x0, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z0], [bx.x1, bx.y1, bx.z1], [bx.x0, bx.y1, bx.z1]])
       };
-      if (bx.shape === 1) drawCylinder2(bx, lw, stroke);
+      if (bx.shape === 1 || bx.shape === 3) drawTaperCyl2(bx, bx.shape === 3 ? (bx.topRatio != null ? bx.topRatio : 0) : (bx.topRatio != null ? bx.topRatio : 1), lw, stroke);
       else if (bx.shape === 2) drawSphere2(bx, lw, stroke);
+      else if (bx.shape === 4) drawFan2(bx, lw, stroke);
       else {
-        drawPoly2(bx.polys.x, xc, lw, stroke);
-        drawPoly2(bx.polys.z, zc, lw, stroke);
-        drawPoly2(bx.polys.top, top, lw, stroke);
+        drawPolyGrad2(bx.polys.x, shadeHex(bx.color, 1.01), shadeHex(bx.color, 0.76), lw, stroke);
+        drawPolyGrad2(bx.polys.z, shadeHex(bx.color, 1.06), shadeHex(bx.color, 0.84), lw, stroke);
+        drawPolyGrad2(bx.polys.top, shadeHex(bx.color, 1.16), shadeHex(bx.color, 1.03), lw, stroke);
       }
     }
 
@@ -982,7 +1136,8 @@
     if (moveColor) moveColor.disabled = !ok;
     if (stageRotateBtn) stageRotateBtn.disabled = !ok;
     if (stageDupBtn) stageDupBtn.disabled = !ok;
-    if (stageLayer) stageLayer.textContent = n ? ('层级 ' + (curRank + 1) + ' / ' + n) : '层级 -';
+    if (stageDelBtn) stageDelBtn.disabled = !ok || n <= 1;
+    if (stageLayer) stageLayer.textContent = n ? ('层 ' + (curRank + 1) + '/' + n) : '层 -';
     if (stageLayerUpBtn) stageLayerUpBtn.disabled = !ok || curRank >= n - 1;
     if (stageLayerDownBtn) stageLayerDownBtn.disabled = !ok || curRank <= 0;
     if (stageColor) stageColor.disabled = !ok;
@@ -1013,6 +1168,11 @@
     var nw = d, nd = w;
     cx = Math.max(-3 + nw / 2, Math.min(3 - nw / 2, cx));
     cz = Math.max(-3 + nd / 2, Math.min(3 - nd / 2, cz));
+    var rsp = shapeParams(o);
+    if (shapeOf(o) === 4 && rsp) {
+      // 扇型跟着旋转朝向，而不是只换外框
+      o[8] = 4; o[9] = rsp.angle; o[10] = rsp.inner; o[11] = (rsp.orient + 1) % 4;
+    }
     boxes[bi] = buildBoxRow(o, cx - nw / 2, cx + nw / 2, o[2], o[3], cz - nd / 2, cz + nd / 2);
     markDirty();
     renderParts();
@@ -1037,6 +1197,21 @@
     var el = partsEl.querySelector('.part[data-box="' + expandedBox + '"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
     toast('已复制部件 ' + (bi + 1));
+  }
+  function deletePartAt(bi) {
+    if (!isOwner || !loaded) return;
+    var boxes = curBoxes();
+    if (!boxes[bi]) return;
+    if (boxes.length <= 1) { toast('至少要保留 1 个部件'); return; }
+    boxes.splice(bi, 1);
+    normalizeLayers(boxes);
+    if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
+    else if (expandedBox > bi) expandedBox--;
+    markDirty();
+    renderParts();
+    drawPreview();
+    updateMovePanel();
+    toast('已删除部件 ' + (bi + 1));
   }
 
   function changeLayerAt(bi, dir) {
@@ -1158,6 +1333,7 @@
     }
     if (stageRotateBtn) stageRotateBtn.addEventListener('click', function () { rotatePartAt(expandedBox); });
     if (stageDupBtn) stageDupBtn.addEventListener('click', function () { duplicatePartAt(expandedBox); });
+    if (stageDelBtn) stageDelBtn.addEventListener('click', function () { deletePartAt(expandedBox); });
     if (stageLayerUpBtn) stageLayerUpBtn.addEventListener('click', function () { changeLayerAt(expandedBox, 1); });
     if (stageLayerDownBtn) stageLayerDownBtn.addEventListener('click', function () { changeLayerAt(expandedBox, -1); });
     if (stageColor) stageColor.addEventListener('input', function () {
@@ -1448,7 +1624,7 @@
     drawThumbs();
   }
 
-  var SHAPE_NAMES = ['方块', '圆柱', '球体'];
+  var SHAPE_NAMES = ['方块', '圆柱', '球体', '圆锥', '扇型'];
   function renderParts() {
     var boxes = curBoxes();
     var ro = !isOwner;
@@ -1480,17 +1656,31 @@
           var wv = Math.max(0.02, n[1] - n[0]);
           var hv = Math.max(0.02, n[3] - n[2]);
           var dv = Math.max(0.02, n[5] - n[4]);
+          var sp = shapeParams(b);
+          var paramHtml = '';
+          if (sh === 1 || sh === 3) {
+            var tp = Math.round((sp && sp.top != null ? sp.top : (sh === 3 ? 0 : 1)) * 100);
+            paramHtml = '<div class="param-row"><span>顶面大小</span><input type="range" min="' + (sh === 3 ? 0 : 2) + '" max="100" step="1" data-param="top" value="' + tp + '"' + (ro ? ' disabled' : '') + '><b data-param-val="top">' + tp + '%</b></div>';
+          } else if (sh === 4) {
+            var fang = Math.round(sp ? sp.angle : 180);
+            var finn = Math.round((sp ? sp.inner : 0) * 100);
+            paramHtml = '<div class="param-row"><span>扇形角度</span><input type="range" min="20" max="340" step="5" data-param="angle" value="' + fang + '"' + (ro ? ' disabled' : '') + '><b data-param-val="angle">' + fang + '°</b></div>' +
+              '<div class="param-row"><span>内圈大小</span><input type="range" min="0" max="90" step="5" data-param="inner" value="' + finn + '"' + (ro ? ' disabled' : '') + '><b data-param-val="inner">' + finn + '%</b></div>';
+          }
           extra = '<div class="part-extra">' +
             '<div class="shape-row"><span>形状</span><select data-idx="8"' + (ro ? ' disabled' : '') + '>' +
               '<option value="0"' + (sh === 0 ? ' selected' : '') + '>方块</option>' +
               '<option value="1"' + (sh === 1 ? ' selected' : '') + '>圆柱</option>' +
+              '<option value="3"' + (sh === 3 ? ' selected' : '') + '>圆锥</option>' +
               '<option value="2"' + (sh === 2 ? ' selected' : '') + '>球体</option>' +
+              '<option value="4"' + (sh === 4 ? ' selected' : '') + '>扇型</option>' +
             '</select></div>' +
             '<div class="fields">' +
               '<label class="field"><span>宽（左右）</span><input type="number" step="0.05" min="0.02" max="3" inputmode="decimal" data-size="w" value="' + fmtNum(wv) + '"' + (ro ? ' disabled' : '') + '></label>' +
               '<label class="field"><span>高（上下）</span><input type="number" step="0.05" min="0.02" max="4" inputmode="decimal" data-size="h" value="' + fmtNum(hv) + '"' + (ro ? ' disabled' : '') + '></label>' +
               '<label class="field"><span>深（前后）</span><input type="number" step="0.05" min="0.02" max="3" inputmode="decimal" data-size="d" value="' + fmtNum(dv) + '"' + (ro ? ' disabled' : '') + '></label>' +
             '</div>' +
+            paramHtml +
           '</div>';
         }
         html += '<div class="part-body">' +
@@ -1554,8 +1744,8 @@
     if (renameFurniBtn) { renameFurniBtn.hidden = !isCustom; renameFurniBtn.disabled = !isOwner; }
     if (delFurniBtn) { delFurniBtn.hidden = !isCustom; delFurniBtn.disabled = !isOwner; }
     if (editHint) editHint.textContent = isCustom
-      ? '添加方块 / 圆柱 / 球体拼造型；拖方块 / 蓝箭头 / 橙点可直接编辑，宽高深在下方，保存后游戏可用'
-      : '点方块选中：拖方块 / 蓝箭头移动，拖橙色圆点改厚薄；方向键也可移动，层级在上方调整';
+      ? '添加方块 / 圆柱 / 圆锥 / 球体 / 扇型拼造型；拖方块 / 蓝箭头 / 橙点可直接编辑，尺寸和形状参数在下方'
+      : '点方块选中：拖方块 / 蓝箭头移动，拖橙色圆点改厚薄；方向键也可移动，层级在画面上方调整';
     exportBtn.disabled = !isOwner || (Object.keys(REPAIRS).length === 0 && Object.keys(CUSTOM).length === 0 && dc === 0);
     importFile.disabled = !isOwner;
     importLabel.classList.toggle('disabled', !isOwner);
@@ -1665,16 +1855,7 @@
       } else if (act === 'dup') {
         duplicatePartAt(bi);
       } else if (act === 'del') {
-        if (boxes.length <= 1) { toast('至少要保留 1 个部件'); return; }
-        boxes.splice(bi, 1);
-        normalizeLayers(boxes);
-        if (expandedBox >= boxes.length) expandedBox = boxes.length - 1;
-        else if (expandedBox > bi) expandedBox--;
-        markDirty();
-        renderParts();
-        drawPreview();
-        updateMovePanel();
-        toast('已删除部件 ' + (bi + 1));
+        deletePartAt(bi);
       }
     }
   });
@@ -1708,8 +1889,17 @@
     if (!b) return;
     var o = normalizeBoxes([b])[0];
     if (!o) return;
-    o[8] = (shape === 1 || shape === 2) ? shape : 0;
-    boxes[bi] = buildBoxRow(o, o[0], o[1], o[2], o[3], o[4], o[5]);
+    var sh = (shape >= 1 && shape <= 4) ? shape : 0;
+    var nr = [o[0], o[1], o[2], o[3], o[4], o[5], o[6]];
+    if (o.length >= 8 && isFinite(Number(o[7]))) nr.push(o[7]);
+    if (sh) {
+      if (nr.length < 8) nr.push(0);
+      nr.push(sh);
+      if (sh === 1) nr.push(1);
+      else if (sh === 3) nr.push(0);
+      else if (sh === 4) nr.push(180, 0, 0);
+    }
+    boxes[bi] = normalizeBoxes([nr])[0] || nr;
     markDirty();
     renderParts();
     drawPreview();
@@ -1724,6 +1914,32 @@
     var bi = parseInt(part.getAttribute('data-box'), 10);
     var boxes = curBoxes();
     if (!boxes[bi]) return;
+    var param = t.getAttribute('data-param');
+    if (param) {
+      var po = normalizeBoxes([boxes[bi]])[0];
+      if (!po) return;
+      var val = parseFloat(t.value);
+      if (!isFinite(val)) return;
+      var psh = shapeOf(po);
+      if (param === 'top' && (psh === 1 || psh === 3)) {
+        po[8] = psh;
+        po[9] = Math.max(psh === 3 ? 0 : 0.02, Math.min(1, val / 100));
+      } else if (param === 'angle' && psh === 4) {
+        var sp = shapeParams(po);
+        po[8] = 4; po[9] = Math.max(10, Math.min(340, val)); po[10] = sp.inner; po[11] = sp.orient;
+      } else if (param === 'inner' && psh === 4) {
+        var sp2 = shapeParams(po);
+        po[8] = 4; po[9] = sp2.angle; po[10] = Math.max(0, Math.min(0.9, val / 100)); po[11] = sp2.orient;
+      } else {
+        return;
+      }
+      boxes[bi] = buildBoxRow(po, po[0], po[1], po[2], po[3], po[4], po[5]);
+      var vEl = t.parentNode ? t.parentNode.querySelector('[data-param-val="' + param + '"]') : null;
+      if (vEl) vEl.textContent = param === 'angle' ? (Math.round(val) + '°') : (Math.round(val) + '%');
+      markDirty();
+      drawPreview();
+      return;
+    }
     if (parseInt(t.getAttribute('data-idx'), 10) === 6) {
       boxes[bi][6] = t.value;
       var sw = part.querySelector('.swatch');
@@ -1757,8 +1973,10 @@
     var palette = ['#e9826d', '#d9a474', '#7ab8b0', '#f3b55c', '#c98f6b', '#f6e5c9'];
     var col = palette[layer % palette.length];
     var row;
-    if (shape === 1) row = [-0.2, 0.2, 0.05, 0.45, -0.2, 0.2, col, layer, 1];
+    if (shape === 1) row = [-0.2, 0.2, 0.05, 0.45, -0.2, 0.2, col, layer, 1, 1];
+    else if (shape === 3) row = [-0.2, 0.2, 0.05, 0.5, -0.2, 0.2, col, layer, 3, 0];
     else if (shape === 2) row = [-0.2, 0.2, 0.05, 0.45, -0.2, 0.2, col, layer, 2];
+    else if (shape === 4) row = [-0.3, 0.3, 0.05, 0.35, -0.3, 0.3, col, layer, 4, 180, 0, 0];
     else row = [-0.2, 0.2, 0.05, 0.3, -0.2, 0.2, col, layer];
     boxes.push(row);
     expandedBox = boxes.length - 1;
@@ -1778,7 +1996,7 @@
     if (newFurniErr) newFurniErr.textContent = '';
     if (mode === 'create') {
       if (newFurniTitle) newFurniTitle.textContent = '新建自定义家具';
-      if (newFurniDesc) newFurniDesc.textContent = '给新家具起个名字，创建后用方块 / 圆柱 / 球体拼出造型；保存后游戏房间的「自定义」分类里就能摆放。';
+      if (newFurniDesc) newFurniDesc.textContent = '给新家具起个名字，创建后用方块 / 圆柱 / 圆锥 / 球体 / 扇型拼出造型；保存后游戏房间的「自定义」分类里就能摆放。';
       if (newFurniName) { newFurniName.value = ''; newFurniName.placeholder = '家具名称，例如：奶油小圆桌'; }
       if (newFurniOk) newFurniOk.textContent = '创建';
     } else {
@@ -2266,15 +2484,21 @@
     var third = p.colors[2] || null;
     var legColor = toneHex(main, 0.82);
     var decoColor = third || second || '#8fc1b8';
-    var legCyl = /圆柱|圆腿|圆脚|金属腿|细腿/.test(text);
+    var legCyl = !/方腿|方脚|方块腿/.test(text);
     var parts = [];
-    function P(shape, x0, x1, y0, y1, z0, z1, color) {
+    function P(shape, x0, x1, y0, y1, z0, z1, color, p1, p2, p3) {
       var ax0 = aiClamp(Math.min(x0, x1), -2.4, 2.4), ax1 = aiClamp(Math.max(x0, x1), -2.4, 2.4);
       var ay0 = aiClamp(Math.min(y0, y1), 0, 3.2), ay1 = aiClamp(Math.max(y0, y1), 0, 3.2);
       var az0 = aiClamp(Math.min(z0, z1), -2.4, 2.4), az1 = aiClamp(Math.max(z0, z1), -2.4, 2.4);
       if (ax1 - ax0 < 0.01 || az1 - az0 < 0.01 || ay1 - ay0 < 0.01) return;
       var row = [round3(ax0), round3(ax1), round3(ay0), round3(ay1), round3(az0), round3(az1), color, 0];
-      if (shape === 1 || shape === 2) row.push(shape);
+      if (shape === 1 || shape === 3) {
+        row.push(shape, p1 != null ? p1 : (shape === 3 ? 0 : 1));
+      } else if (shape === 2) {
+        row.push(2);
+      } else if (shape === 4) {
+        row.push(4, p1 != null ? p1 : 180, p2 != null ? p2 : 0, p3 != null ? p3 : 0);
+      }
       parts.push(row);
     }
     function addLegs(count, spanW, spanD, y0, y1, size, shapeCode, color) {
@@ -2393,7 +2617,8 @@
         P(0, cx0, cx1, baseH, baseH + 0.09, -d / 2 + backT + 0.02, d / 2 - 0.03, cushColor);
         P(0, cx0, cx1, baseH + 0.09, Math.max(baseH + 0.25, h - 0.03), -d / 2 + backT - 0.02, -d / 2 + backT + 0.08, cushColor);
       }
-      if (/抱枕|枕头/.test(text)) P(2, -w * 0.28, -w * 0.05, baseH + 0.09, baseH + 0.3, d * 0.02, d * 0.25, third || '#f6e5c9');
+      P(2, -w * 0.34, -w * 0.13, baseH + 0.09, baseH + 0.29, d * 0.02, d * 0.24, third || '#f6e5c9');
+      if (/抱枕|枕头/.test(text) || w > 1.05) P(2, w * 0.13, w * 0.34, baseH + 0.09, baseH + 0.29, d * 0.02, d * 0.24, second ? toneHex(second, 0.95) : '#7ab8b0');
     } else if (p.type === 'bed') {
       var fH = Math.min(0.32, Math.max(0.2, h * 0.3));
       P(0, -w / 2, w / 2, 0, fH, -d / 2, d / 2, main);
@@ -2410,6 +2635,7 @@
         var px0 = -w / 2 + 0.08 + pi * pw + 0.02, px1 = px0 + pw - 0.04;
         P(0, px0, px1, fH + matT, fH + matT + 0.1, pz0, pz1, '#fffdf8');
       }
+      P(2, -w * 0.13, w * 0.13, fH + matT + 0.05, fH + matT + 0.24, d * 0.2, d * 0.42, third || '#7ab8b0');
     } else if (p.type === 'wardrobe' || p.type === 'cabinet' || p.type === 'bookshelf' || p.type === 'fridge' || p.type === 'vanity') {
       var baseH2 = (p.type === 'wardrobe' || p.type === 'fridge') ? 0.04 : 0.08;
       if (p.type === 'wardrobe' || p.type === 'cabinet' || p.type === 'vanity' || p.type === 'bookshelf') {
@@ -2437,6 +2663,11 @@
             P(0, bx0, bx0 + bw2, shelfTop, shelfTop + bh2, -d / 2 + 0.07, d / 2 - 0.03, bookCols[(bi + lv) % 4]);
           }
         }
+        // 书架顶上放一盆小绿植
+        var dpr2 = Math.max(0.05, w * 0.1), dpx = w * 0.24, dpz = 0;
+        P(1, dpx - dpr2, dpx + dpr2, h, h + 0.08, dpz - dpr2, dpz + dpr2, '#fbf3e4', 0.85);
+        P(2, dpx - dpr2 * 1.3, dpx + dpr2 * 1.3, h + 0.06, h + 0.24, dpz - dpr2 * 1.3, dpz + dpr2 * 1.3, '#7ab8b0');
+        P(2, dpx + dpr2 * 0.4, dpx + dpr2 * 1.9, h + 0.02, h + 0.17, dpz - dpr2 * 0.9, dpz + dpr2 * 0.7, '#8fc1a8');
       } else if (p.type === 'wardrobe') {
         P(0, -w / 2 + 0.025, -0.01, baseH2 + 0.03, h - 0.03, fz - 0.006, fz + 0.025, second || '#7ab8b0');
         P(0, 0.01, w / 2 - 0.025, baseH2 + 0.03, h - 0.03, fz - 0.006, fz + 0.025, second || '#7ab8b0');
@@ -2466,7 +2697,7 @@
         var pShadeBot = Math.max(0.32, pShadeTop - pShadeH);
         P(1, -0.09, 0.09, h - 0.04, h, -0.09, 0.09, '#6b5b4f');                 // 天花吸盘
         P(1, -0.014, 0.014, pShadeTop, h - 0.04, -0.014, 0.014, '#6b5b4f');      // 吊线
-        P(1, -pShadeR, pShadeR, pShadeBot, pShadeTop, -pShadeR, pShadeR, main);  // 灯罩
+        P(1, -pShadeR, pShadeR, pShadeBot, pShadeTop, -pShadeR, pShadeR, main, 0.66);  // 灯罩（上窄下宽的圆台）
         P(1, -pShadeR * 0.62, pShadeR * 0.62, pShadeBot - 0.03, pShadeBot + 0.02, -pShadeR * 0.62, pShadeR * 0.62, second || '#f6e5c9');
         P(2, -pShadeR * 0.34, pShadeR * 0.34, pShadeBot - 0.16, pShadeBot - 0.02, -pShadeR * 0.34, pShadeR * 0.34, '#fff7d6'); // 灯泡
       } else if (p.lampKind === 'sconce') {
@@ -2476,7 +2707,7 @@
         var wY = Math.max(0.9, h - 0.32);
         P(0, -0.11, 0.11, wY - 0.14, wY + 0.14, -0.18, -0.12, '#6b5b4f');       // 墙座
         P(0, -0.025, 0.025, wY - 0.025, wY + 0.025, -0.12, 0.14, '#6b5b4f');    // 支臂
-        P(1, -wShadeR, wShadeR, wY - 0.02, wY + wShadeH, 0.14 - wShadeR * 0.5, 0.14 + wShadeR * 1.5, second || main);
+        P(1, -wShadeR, wShadeR, wY - 0.02, wY + wShadeH, 0.14 - wShadeR * 0.5, 0.14 + wShadeR * 1.5, second || main, 0.68);
         P(2, -0.055, 0.055, wY - 0.13, wY - 0.02, 0.16 - 0.06, 0.16 + 0.06, '#fff7d6');
       } else if (p.lampKind === 'table') {
         // 台灯：底座 + 灯杆 + 灯罩
@@ -2485,7 +2716,7 @@
         var tshadeH = Math.max(0.14, h * 0.38);
         P(1, -tbr, tbr, 0, 0.04, -tbr, tbr, legColor);
         P(1, -0.02, 0.02, 0.04, Math.max(0.18, h - tshadeH), -0.02, 0.02, legColor);
-        P(1, -tshadeR, tshadeR, Math.max(0.18, h - tshadeH), h, -tshadeR, tshadeR, main);
+        P(1, -tshadeR, tshadeR, Math.max(0.18, h - tshadeH), h, -tshadeR, tshadeR, main, 0.66);
         P(1, -tshadeR * 0.62, tshadeR * 0.62, Math.max(0.18, h - tshadeH) - 0.02, Math.max(0.18, h - tshadeH) + 0.015, -tshadeR * 0.62, tshadeR * 0.62, second || '#f6e5c9');
       } else {
         // 落地灯
@@ -2494,7 +2725,7 @@
         P(1, -0.025, 0.025, 0.05, Math.max(0.2, h - 0.28), -0.025, 0.025, legColor);
         var shadeR = Math.max(0.12, w * 0.55);
         var shadeH = Math.max(0.18, Math.min(0.34, h * 0.24));
-        P(1, -shadeR, shadeR, h - shadeH, h, -shadeR, shadeR, second || '#f6e5c9');
+        P(1, -shadeR, shadeR, h - shadeH, h, -shadeR, shadeR, second || '#f6e5c9', 0.62);
         P(1, -shadeR * 0.62, shadeR * 0.62, h - shadeH - 0.02, h - shadeH + 0.015, -shadeR * 0.62, shadeR * 0.62, '#fff7d6');
       }
     } else if (p.type === 'vase') {
@@ -2555,6 +2786,10 @@
       P(1, -w * 0.29, w * 0.29, 0.025 + tierH, h, -d * 0.29, d * 0.29, second || '#fbf3e4');
       P(2, -0.04, 0.04, h, h + 0.08, -0.04, 0.04, '#e9826d');
       P(2, -w * 0.26, -w * 0.18, h - 0.03, h + 0.05, -0.02, 0.06, third || '#f3b55c');
+      var cakeDots = [[-w * 0.2, d * 0.15], [w * 0.18, -d * 0.14], [w * 0.05, d * 0.2], [-w * 0.06, -d * 0.21]];
+      for (var cd = 0; cd < cakeDots.length; cd++) {
+        P(2, cakeDots[cd][0] - 0.03, cakeDots[cd][0] + 0.03, h - 0.03, h + 0.035, cakeDots[cd][1] - 0.03, cakeDots[cd][1] + 0.03, cd % 2 ? '#fbf3e4' : (third || '#e9826d'));
+      }
     } else if (p.type === 'toy') {
       var isRobot = /机器人/.test(text);
       if (isRobot) {
@@ -2574,7 +2809,10 @@
         var headY = Math.max(h * 0.62, 0.38 + bR);
         var isBunny = /兔/.test(text);
         P(2, -bR * 1.1, bR * 1.1, 0.04, 0.04 + bR * 2.1, -bR * 0.85, bR * 0.85, main);       // 身体
+        P(2, -bR * 0.62, bR * 0.62, 0.13, 0.04 + bR * 1.55, bR * 0.32, bR * 0.86, '#fbf3e4'); // 浅色肚皮
         P(2, -bR * 0.9, bR * 0.9, headY - bR * 0.85, headY + bR * 0.85, -bR * 0.8, bR * 0.8, main); // 头
+        P(2, -bR * 0.82, -bR * 0.54, headY - bR * 0.36, headY - bR * 0.14, bR * 0.45, bR * 0.82, '#f2b6c1'); // 腮红
+        P(2, bR * 0.54, bR * 0.82, headY - bR * 0.36, headY - bR * 0.14, bR * 0.45, bR * 0.82, '#f2b6c1');
         P(2, -bR * 0.6, bR * 0.6, headY - bR * 0.7, headY - bR * 0.05, bR * 0.55, bR * 0.92, second || '#fbf3e4'); // 嘴部
         P(2, -bR * 0.14, bR * 0.14, headY - bR * 0.32, headY - bR * 0.06, bR * 0.84, bR * 1.06, '#5b514a');
         P(2, -bR * 0.62, -bR * 0.36, headY + bR * 0.06, headY + bR * 0.28, bR * 0.72, bR * 0.9, '#5b514a');
@@ -2612,7 +2850,8 @@
     } else if (p.type === 'plant') {
       var potH = Math.max(0.16, Math.min(0.32, h * 0.35));
       var potR = Math.max(0.1, Math.min(w * 0.45, 0.22));
-      P(1, -potR, potR, 0, potH, -potR, potR, second || '#d9a474');
+      P(1, -potR, potR, 0, potH, -potR, potR, second || '#d9a474', 0.82);
+      P(1, -potR * 1.08, potR * 1.08, potH - 0.045, potH, -potR * 1.08, potR * 1.08, second ? toneHex(second, 1.12) : '#f6e5c9', 0.94);
       var trunkH = Math.max(0.2, h - potH - 0.15);
       P(1, -0.025, 0.025, potH, potH + trunkH, -0.025, 0.025, '#8a6a52');
       var leafR = Math.max(0.12, Math.min(w * 0.36, 0.22));
