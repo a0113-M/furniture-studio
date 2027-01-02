@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#e2ded6">
+<title>暖屋日记 · 功能区划分</title>
+<style>
+  :root {
+    --paper: #fbf9f4;
+    --paper-2: #fffdf8;
+    --ink: #3d2f25;
+    --ink-2: #6f5e50;
+    --muted: #978a7c;
+    --line: #e1d9cc;
+    --accent: #c4633c;
+    --accent-deep: #a64f2e;
+    --board: #e2ded6;
+    --danger: #b5452e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden;
+    background: #e6e1d8; color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-text-size-adjust: 100%; overscroll-behavior: none;
+  }
+  body { user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
+  a { color: inherit; text-decoration: none; }
+
+  .app {
+    position: relative; display: flex; flex-direction: column;
+    width: 100%; max-width: 860px; height: 100vh; height: 100dvh;
+    margin: 0 auto; overflow: hidden; background: var(--board);
+    border-left: 1px solid #d7d2c8; border-right: 1px solid #d7d2c8;
+  }
+
+  /* ---------------- 顶栏（扁平） ---------------- */
+  .topbar {
+    position: relative; z-index: 5; flex: none;
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px 9px;
+    background: var(--paper);
+    border-bottom: 1.5px solid #dcd5c9;
+  }
+  .back-btn {
+    flex: none; display: grid; place-items: center;
+    width: 38px; height: 38px; border-radius: 50%;
+    background: var(--paper-2); border: 1.5px solid #d3c8b8; color: #4d3a2c;
+    transition: transform .1s ease, background .15s ease;
+  }
+  .back-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  .back-btn:active { transform: scale(.95); background: #f3ede2; }
+  .titles { flex: 1; min-width: 0; }
+  .titles h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: .5px; line-height: 1.2; color: #3a2b21; }
+  .titles p { margin: 3px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .2px; color: #8b7a68; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .unit-tag {
+    flex: none; padding: 4px 9px; border-radius: 8px; border: 1px solid #d8cebe;
+    background: #fffdf8; color: #83715d; font-size: 10.5px; font-weight: 700; letter-spacing: .3px;
+  }
+
+  /* ---------------- 平面图纸 ---------------- */
+  .board { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--board); }
+  #plan { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #plan text { font-family: inherit; }
+
+  .dim line { stroke: #26221e; stroke-width: 13; fill: none; stroke-linecap: butt; }
+  .dim.strong line { stroke-width: 18; }
+  .dim text { fill: #26221e; font-weight: 600; stroke: none; letter-spacing: .8px; }
+  .dim.strong text { font-weight: 800; }
+
+  .z-name { font-weight: 800; fill: #27231f; letter-spacing: 4px; }
+  .z-dim { font-weight: 600; fill: #5c544c; letter-spacing: 1px; }
+  .z-draft-name { font-weight: 800; fill: #a8502f; letter-spacing: 3px; }
+  .z-draft-dim { font-weight: 600; fill: #8a5f4c; letter-spacing: 1px; }
+
+  .coach {
+    position: absolute; left: 50%; bottom: 12.5%; z-index: 4; transform: translateX(-50%);
+    max-width: calc(100% - 28px); padding: 8px 14px; border-radius: 10px;
+    background: #33271e; color: #fff8ec; font-size: 11.5px; font-weight: 600;
+    line-height: 1.4; text-align: center; white-space: nowrap; pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .coach.hide { opacity: 0; }
+
+  .toast {
+    position: absolute; left: 50%; top: 12px; z-index: 8; transform: translate(-50%, -6px);
+    max-width: calc(100% - 32px); padding: 8px 15px; border-radius: 10px;
+    background: #33271e; color: #fff8ec; font-size: 12px; font-weight: 600;
+    line-height: 1.4; text-align: center; opacity: 0; pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---------------- 底部工具区（扁平） ---------------- */
+  .tools {
+    position: relative; z-index: 6; flex: none;
+    padding: 10px 12px calc(11px + env(safe-area-inset-bottom, 0px));
+    background: var(--paper);
+    border-top: 1.5px solid #dcd5c9;
+  }
+  .type-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+  .type-chip {
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    min-width: 0; height: 42px; padding: 0 4px;
+    border-radius: 10px; border: 1.5px solid #ddd5c8; background: var(--paper-2);
+    color: #4b392c; font-size: 12px; font-weight: 700; letter-spacing: .1px;
+    transition: transform .08s ease, background .12s ease, border-color .12s ease, color .12s ease;
+  }
+  .type-chip svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .type-chip:active { transform: scale(.97); }
+  .type-chip.is-active { background: var(--accent); border-color: var(--accent-deep); color: #fff8ef; }
+  .type-chip.is-current:not(.is-active) { border-color: #d39b83; background: #fbf0e8; }
+
+  .action-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; }
+  .hint {
+    flex: 1; min-width: 0; margin: 0; color: #968573; font-size: 10.5px; font-weight: 600;
+    line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .actions { flex: none; display: flex; align-items: center; gap: 6px; }
+  .btn {
+    flex: none; height: 30px; padding: 0 10px; border-radius: 8px;
+    background: #f6f0e6; border: 1px solid #ddd2c0; color: #67523f;
+    font-size: 11.5px; font-weight: 700; letter-spacing: .2px; white-space: nowrap;
+    transition: transform .08s ease, background .12s ease, opacity .12s ease;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn-danger { background: #fbeae4; border-color: #edc7b8; color: var(--danger); }
+  .btn:disabled { opacity: .4; pointer-events: none; }
+
+  @media (max-width: 359px) {
+    .unit-tag { display: none; }
+    .type-chip { font-size: 11.5px; gap: 3px; height: 40px; }
+    .type-chip svg { width: 15px; height: 15px; }
+    .btn { padding: 0 8px; font-size: 11px; }
+    .hint { font-size: 10px; }
+  }
+  @media (max-height: 620px) {
+    .topbar { padding-top: 7px; padding-bottom: 7px; }
+    .type-chip { height: 38px; }
+    .action-row { margin-top: 6px; }
+    .tools { padding-top: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coach, .toast, .type-chip, .btn, .back-btn { transition-duration: .01s; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="back-btn" href="index.html" aria-label="返回空房间">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </a>
+    <div class="titles">
+      <h1>功能区划分</h1>
+      <p>5000 × 6000 mm · 30.0㎡ · 墙高 2800 mm</p>
+    </div>
+    <span class="unit-tag">平面图 · mm</span>
+  </header>
+
+  <main class="board" id="board">
+    <svg id="plan" viewBox="-1040 -1000 6900 7920" role="application" aria-label="5000 × 6000 毫米的房间平面图，可拖动划分带内墙的卧室、卫生间、厨房等小房间">
+      <defs>
+        <pattern id="wallHatch" width="150" height="150" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="150" height="150" fill="#d3cfc7"/>
+          <line x1="0" y1="0" x2="0" y2="150" stroke="#bbb6ac" stroke-width="22"/>
+        </pattern>
+        <clipPath id="floorClip"><rect x="0" y="0" width="5000" height="6000"/></clipPath>
+      </defs>
+
+      <!-- 图纸底色 -->
+      <rect x="-1040" y="-1000" width="6900" height="7920" fill="#e2ded6"/>
+      <!-- 地面 -->
+      <rect x="0" y="0" width="5000" height="6000" fill="#fbf9f4"/>
+      <!-- 1m 参考网格（很淡） -->
+      <g stroke="#ece7de" stroke-width="10">
+        <line x1="1000" y1="0" x2="1000" y2="6000"/>
+        <line x1="2000" y1="0" x2="2000" y2="6000"/>
+        <line x1="3000" y1="0" x2="3000" y2="6000"/>
+        <line x1="4000" y1="0" x2="4000" y2="6000"/>
+        <line x1="0" y1="1000" x2="5000" y2="1000"/>
+        <line x1="0" y1="2000" x2="5000" y2="2000"/>
+        <line x1="0" y1="3000" x2="5000" y2="3000"/>
+        <line x1="0" y1="4000" x2="5000" y2="4000"/>
+        <line x1="0" y1="5000" x2="5000" y2="5000"/>
+      </g>
+      <!-- 墙体（200mm 厚，剖面填充 + 黑边） -->
+      <path d="M-200 -200 H5200 V6200 H-200 Z M0 0 H5000 V6000 H0 Z" fill="url(#wallHatch)" fill-rule="evenodd" stroke="#23201d" stroke-width="34" stroke-linejoin="miter"/>
+      <!-- 功能区、内墙与标注 -->
+      <g id="zonesLayer"></g>
+      <g id="wallsLayer"></g>
+      <g id="draftLayer"></g>
+      <g id="dimsLayer"></g>
+    </svg>
+
+    <div class="coach" id="coach">选一个房间功能，在户型图上拖出小房间</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <section class="tools" aria-label="房间功能工具">
+    <div class="type-row" id="typeRow">
+      <button class="type-chip" type="button" data-type="bedroom">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19v-8m0 4h18v4M3 15h6v-5h5v5"/><circle cx="17.2" cy="12.6" r="1.7"/></svg>
+        <span>卧室</span>
+      </button>
+      <button class="type-chip" type="button" data-type="bathroom">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-3zM6 12V6.5A2.5 2.5 0 0 1 8.5 4c1.4 0 2.5 1.1 2.5 2.5M7 19l-1 2M17 19l1 2"/></svg>
+        <span>卫生间</span>
+      </button>
+      <button class="type-chip" type="button" data-type="kitchen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-5zM2 12h2M20 12h2M9 7c0-1 .9-1.3.9-2.3S9 3.4 9 2.8M14 7c0-1 .9-1.3.9-2.3S14 3.4 14 2.8"/></svg>
+        <span>厨房</span>
+      </button>
+      <button class="type-chip" type="button" data-type="living">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V9a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M4 12a1.5 1.5 0 0 1 3 0v2h10v-2a1.5 1.5 0 0 1 3 0v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zM6 18v2M18 18v2"/></svg>
+        <span>客厅</span>
+      </button>
+      <button class="type-chip" type="button" data-type="dining">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v6M5 3v4.5a2 2 0 0 0 4 0V3M7 9.5V21M16 3c-1.5 2-2.2 4.3-2.2 7 0 1.8.8 3 2.2 3.2V21M16 3v9.2"/></svg>
+        <span>餐厅</span>
+      </button>
+      <button class="type-chip" type="button" data-type="study">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15zM20 18v3H6.5A2.5 2.5 0 0 1 4 18.5"/></svg>
+        <span>书房</span>
+      </button>
+      <button class="type-chip" type="button" data-type="balcony">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-7M12 14c0-4 2.8-6.2 7-6.2 0 3.8-2.2 6.2-7 6.2zM12 16c0-3-1.8-5-6-5 0 2.8 1.8 5 6 5zM8 21h8"/></svg>
+        <span>阳台</span>
+      </button>
+      <button class="type-chip" type="button" data-type="entry">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="13.4" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>
+        <span>玄关</span>
+      </button>
+    </div>
+    <div class="action-row">
+      <p class="hint" id="hint">选一个房间功能，在户型图上拖出小房间；会自动生成内墙（最小 0.6 × 0.6 m）</p>
+      <div class="actions">
+        <button class="btn" id="btnPreset" type="button">示例布局</button>
+        <button class="btn" id="btnClear" type="button">清空</button>
+        <button class="btn btn-danger" id="btnDelete" type="button" disabled>删除</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ 尺寸常量（单位：mm） */
+  var FW = 5000, FD = 6000;          // 室内净尺寸 5m × 6m
+  var SNAP = 100;                    // 吸附步长 100mm
+  var MIN_SIZE = 600;                // 功能区最小 600 × 600 mm
+  var WALL_T = 120;                  // 内墙（隔墙）厚度 120mm
+  var WALL_EXT = 14;                 // 内墙深色描边宽度（每侧）
+  var HALO_PAD = 100;                // 选中虚线框外扩距离（在内墙外侧）
+  var HANDLE_OFF = 150;              // 缩放手柄距墙体边缘的距离
+  var HANDLE_SIZE = 270;             // 缩放手柄边长
+  var VIEW = { x: -1040, y: -1000, w: 6900, h: 7920 };
+  var DIM = {
+    top: -790, chainTop: -455, left: -790, chainLeft: -455,
+    bottom: 6540, right: 5540,
+    extTop: -245, extLeft: -245, extBottom: 6245, extRight: 5245
+  };
+  var STORE_KEY = 'warmhouse_room_functions_plan_v1';
+
+  var TYPES = {
+    bedroom:  { name: '卧室',   fill: '#d6ddf5' },
+    bathroom: { name: '卫生间', fill: '#cde8ee' },
+    kitchen:  { name: '厨房',   fill: '#f8e0c3' },
+    living:   { name: '客厅',   fill: '#f6d7cd' },
+    dining:   { name: '餐厅',   fill: '#f5e8c4' },
+    study:    { name: '书房',   fill: '#dde8d2' },
+    balcony:  { name: '阳台',   fill: '#d3ebd9' },
+    entry:    { name: '玄关',   fill: '#e8ddef' }
+  };
+
+  function presetZones() {
+    return [
+      { id: 'p-bedroom',  type: 'bedroom',  x: 0,    y: 0,    w: 2400, h: 3200 },
+      { id: 'p-bathroom', type: 'bathroom', x: 2400, y: 0,    w: 1400, h: 1800 },
+      { id: 'p-kitchen',  type: 'kitchen',  x: 3800, y: 0,    w: 1200, h: 1800 },
+      { id: 'p-entry',    type: 'entry',    x: 2400, y: 1800, w: 2600, h: 1400 },
+      { id: 'p-living',   type: 'living',   x: 0,    y: 3200, w: 3000, h: 2800 },
+      { id: 'p-dining',   type: 'dining',   x: 3000, y: 3200, w: 2000, h: 1400 },
+      { id: 'p-balcony',  type: 'balcony',  x: 3000, y: 4600, w: 2000, h: 1400 }
+    ];
+  }
+
+  /* ------------------------------------------------------------------ DOM */
+  var svg = document.getElementById('plan');
+  var zonesLayer = document.getElementById('zonesLayer');
+  var wallsLayer = document.getElementById('wallsLayer');
+  var draftLayer = document.getElementById('draftLayer');
+  var dimsLayer = document.getElementById('dimsLayer');
+  var coach = document.getElementById('coach');
+  var toastEl = document.getElementById('toast');
+  var hintEl = document.getElementById('hint');
+  var typeRow = document.getElementById('typeRow');
+  var btnPreset = document.getElementById('btnPreset');
+  var btnClear = document.getElementById('btnClear');
+  var btnDelete = document.getElementById('btnDelete');
+
+  /* ------------------------------------------------------------------ 状态 */
+  var zones = [];
+  var selectedId = null;
+  var activeTool = null;
+  var drag = null;           // { kind:'create'|'move'|'resize', ... }
+  var uidSeq = 1;
+  var toastTimer = null;
+  var coachDismissed = false;
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function snap(v) { return Math.round(v / SNAP) * SNAP; }
+  function n(v) { return Math.round(v); }
+  function fmtM(mm) { var s = (mm / 1000).toFixed(1); return s.replace(/\.0$/, ''); }
+  function fmtArea(z) { return ((z.w * z.h) / 1e6).toFixed(1) + '㎡'; }
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2100);
+  }
+  function makeId() {
+    var id;
+    do { id = 'z' + (uidSeq++); } while (findZone(id));
+    return id;
+  }
+  function findZone(id) {
+    for (var i = 0; i < zones.length; i++) if (zones[i].id === id) return zones[i];
+    return null;
+  }
+  function selectedZone() { return selectedId ? findZone(selectedId) : null; }
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w - 1 && a.x + a.w > b.x + 1 && a.y < b.y + b.h - 1 && a.y + a.h > b.y + 1;
+  }
+  function overlapsOthers(rect, ignoreId) {
+    for (var i = 0; i < zones.length; i++) {
+      var z = zones[i];
+      if (ignoreId && z.id === ignoreId) continue;
+      if (rectsOverlap(rect, z)) return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ 存取 */
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        zones: zones.map(function (z) { return { id: z.id, type: z.type, x: z.x, y: z.y, w: z.w, h: z.h }; })
+      }));
+    } catch (e) { /* 忽略：本地文件或隐私模式下可能不可用 */ }
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.zones)) return null;
+      var out = [];
+      for (var i = 0; i < data.zones.length; i++) {
+        var z = data.zones[i];
+        if (!z || !TYPES[z.type]) continue;
+        var w = clamp(snap(Number(z.w) || 0), MIN_SIZE, FW);
+        var h = clamp(snap(Number(z.h) || 0), MIN_SIZE, FD);
+        out.push({
+          id: String(z.id || ('s' + i)), type: z.type,
+          x: clamp(snap(Number(z.x) || 0), 0, FW - w),
+          y: clamp(snap(Number(z.y) || 0), 0, FD - h),
+          w: w, h: h
+        });
+      }
+      return out;
+    } catch (e) { return null; }
+  }
+
+  /* ------------------------------------------------------------------ 缩放手柄：四角 + 四边，共 8 个 */
+  function handleMetrics(z) {
+    var md = Math.min(z.w, z.h);
+    var s = Math.min(HANDLE_SIZE, Math.max(150, md * 0.26));
+    var inset = Math.min(HANDLE_OFF, Math.max(100, md * 0.18));
+    return { s: s, inset: inset };
+  }
+  function handleCenters(z) {
+    var m = handleMetrics(z), i = m.inset, x = z.x, y = z.y, w = z.w, h = z.h;
+    return [
+      { k: 'nw', x: x + i, y: y + i },
+      { k: 'n', x: x + w / 2, y: y + i },
+      { k: 'ne', x: x + w - i, y: y + i },
+      { k: 'e', x: x + w - i, y: y + h / 2 },
+      { k: 'se', x: x + w - i, y: y + h - i },
+      { k: 's', x: x + w / 2, y: y + h - i },
+      { k: 'sw', x: x + i, y: y + h - i },
+      { k: 'w', x: x + i, y: y + h / 2 }
+    ];
+  }
+  function handleMarkup(z) {
+    var m = handleMetrics(z), s = m.s, cs = handleCenters(z), out = '<g class="handles">';
+    var sw = Math.max(18, s * 0.085);
+    var gw = Math.max(16, s * 0.085);
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      var edge = c.k === 'n' || c.k === 's' || c.k === 'e' || c.k === 'w';
+      var hw, hh;
+      if (c.k === 'n' || c.k === 's') { hw = s * 0.84; hh = s * 0.56; }
+      else if (c.k === 'e' || c.k === 'w') { hw = s * 0.56; hh = s * 0.84; }
+      else { hw = s; hh = s; }
+      var hx = c.x - hw / 2, hy = c.y - hh / 2;
+      out += '<rect x="' + n(hx) + '" y="' + n(hy) + '" width="' + n(hw) + '" height="' + n(hh) + '" rx="' + n(Math.min(hw, hh) * 0.28) + '" fill="#c4633c" stroke="#fbf9f4" stroke-width="' + n(sw) + '"/>';
+      var g = '';
+      if (!edge) {
+        var q = s * 0.24, hd = s * 0.17, cx = c.x, cy = c.y;
+        g = 'M' + n(cx - q) + ' ' + n(cy - q) + ' L' + n(cx + q) + ' ' + n(cy + q) +
+          ' M' + n(cx + q) + ' ' + n(cy + q) + ' L' + n(cx + q - hd) + ' ' + n(cy + q) +
+          ' M' + n(cx + q) + ' ' + n(cy + q) + ' L' + n(cx + q) + ' ' + n(cy + q - hd) +
+          ' M' + n(cx - q) + ' ' + n(cy - q) + ' L' + n(cx - q + hd) + ' ' + n(cy - q) +
+          ' M' + n(cx - q) + ' ' + n(cy - q) + ' L' + n(cx - q) + ' ' + n(cy - q + hd);
+      } else if (c.k === 'n' || c.k === 's') {
+        var l = s * 0.15, hd2 = s * 0.10, cx2 = c.x, cy2 = c.y;
+        g = 'M' + n(cx2) + ' ' + n(cy2 - l) + ' L' + n(cx2) + ' ' + n(cy2 + l) +
+          ' M' + n(cx2 - hd2) + ' ' + n(cy2 - l + hd2) + ' L' + n(cx2) + ' ' + n(cy2 - l) + ' L' + n(cx2 + hd2) + ' ' + n(cy2 - l + hd2) +
+          ' M' + n(cx2 - hd2) + ' ' + n(cy2 + l - hd2) + ' L' + n(cx2) + ' ' + n(cy2 + l) + ' L' + n(cx2 + hd2) + ' ' + n(cy2 + l - hd2);
+      } else {
+        var l2 = s * 0.24, hd3 = s * 0.10, cx3 = c.x, cy3 = c.y;
+        g = 'M' + n(cx3 - l2) + ' ' + n(cy3) + ' L' + n(cx3 + l2) + ' ' + n(cy3) +
+          ' M' + n(cx3 - l2 + hd3) + ' ' + n(cy3 - hd3) + ' L' + n(cx3 - l2) + ' ' + n(cy3) + ' L' + n(cx3 - l2 + hd3) + ' ' + n(cy3 + hd3) +
+          ' M' + n(cx3 + l2 - hd3) + ' ' + n(cy3 - hd3) + ' L' + n(cx3 + l2) + ' ' + n(cy3) + ' L' + n(cx3 + l2 - hd3) + ' ' + n(cy3 + hd3);
+      }
+      out += '<path d="' + g + '" fill="none" stroke="#fff8ef" stroke-width="' + n(gw) + '" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+    out += '</g>';
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ 功能区绘制（扁平色块 + 居中文字） */
+  function zoneMarkup(z, opts) {
+    opts = opts || {};
+    var type = TYPES[z.type];
+    if (!type) return '';
+    var selected = !!opts.selected, draft = !!opts.draft, invalid = !!opts.invalid;
+    var x = n(z.x), y = n(z.y), w = n(z.w), h = n(z.h);
+    var uid = opts.uid || z.id || 'draft';
+    var stroke = invalid ? '#bf432c' : (selected ? '#c4633c' : '#2c2824');
+    var sw = draft ? 32 : (selected ? 36 : 24);
+    var out = '<g class="zone' + (selected ? ' selected' : '') + '">';
+    out += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + type.fill + '"' +
+      (draft ? ' fill-opacity="' + (invalid ? '0.45' : '0.72') + '"' : '') +
+      ' stroke="' + stroke + '" stroke-width="' + sw + '"' + (draft ? ' stroke-dasharray="130 70"' : '') + '/>';
+    if (selected && !draft) {
+      out += '<rect x="' + (x - HALO_PAD) + '" y="' + (y - HALO_PAD) + '" width="' + (w + HALO_PAD * 2) + '" height="' + (h + HALO_PAD * 2) +
+        '" fill="none" stroke="#c4633c" stroke-width="16" stroke-dasharray="74 56" opacity=".9" clip-path="url(#floorClip)"/>';
+    }
+
+    var cx = x + w / 2, cy = y + h / 2;
+    // 内墙会占掉两侧各约 60mm，窄房间用更小的字号避免文字压到墙上
+    var nameSize = w >= 1800 ? 200 : (w >= 1300 ? 165 : 135);
+    var showDim = (w >= 1100 && h >= 720);
+    var dimSize = w >= 1800 ? 124 : (w >= 1400 ? 108 : 96);
+    var name = type.name;
+    var dimText = z.w + ' × ' + z.h + ' · ' + ((z.w * z.h) / 1e6).toFixed(1) + '㎡';
+
+    if (draft) {
+      out += '<text class="z-draft-name" x="' + n(cx) + '" y="' + n(showDim ? cy - 20 : cy + nameSize * 0.32) + '" text-anchor="middle" font-size="' + nameSize + '">' + name + '</text>';
+      if (showDim) {
+        out += '<text class="z-draft-dim" x="' + n(cx) + '" y="' + n(cy + dimSize + 30) + '" text-anchor="middle" font-size="' + dimSize + '">' + dimText + '</text>';
+      }
+      out += '</g>';
+      return out;
+    }
+
+    out += '<text class="z-name" x="' + n(cx) + '" y="' + n(showDim ? cy - 18 : cy + nameSize * 0.32) + '" text-anchor="middle" font-size="' + nameSize + '">' + name + '</text>';
+    if (showDim) {
+      out += '<text class="z-dim" x="' + n(cx) + '" y="' + n(cy + dimSize + 28) + '" text-anchor="middle" font-size="' + dimSize + '">' + dimText + '</text>';
+    }
+    // 选中时显示四角 + 四边共 8 个缩放手柄（位于房间内部、不压内墙）
+    if (selected) out += handleMarkup(z);
+    out += '</g>';
+    return out;
+  }
+
+  function renderZones() {
+    var sel = selectedZone();
+    var html = '', i;
+    for (i = 0; i < zones.length; i++) {
+      if (sel && zones[i].id === sel.id) continue;
+      html += zoneMarkup(zones[i], { uid: zones[i].id });
+    }
+    if (sel && !(drag && drag.kind === 'create')) {
+      html += zoneMarkup(sel, { selected: true, uid: sel.id });
+    }
+    zonesLayer.innerHTML = html;
+
+    // 正在拖出的草稿小房间单独一层（画在内墙上面）
+    var draftHtml = '';
+    if (drag && drag.kind === 'create' && drag.rect) {
+      var r = drag.rect;
+      draftHtml = zoneMarkup({ id: 'draft', type: drag.type, x: r.x, y: r.y, w: r.w, h: r.h }, { draft: true, invalid: drag.invalid });
+    }
+    draftLayer.innerHTML = draftHtml;
+
+    renderWalls();
+  }
+
+  /* ------------------------------------------------------------------ 内墙（每个功能区自动生成小房间隔墙） */
+  function wallRect(x, y, w, h, grow) {
+    return '<rect x="' + (x - grow) + '" y="' + (y - grow) + '" width="' + (w + grow * 2) + '" height="' + (h + grow * 2) + '"/>';
+  }
+
+  function renderWalls() {
+    var under = '', over = '', half = WALL_T / 2;
+    for (var i = 0; i < zones.length; i++) {
+      var z = zones[i];
+      var x0 = n(z.x), y0 = n(z.y), x1 = n(z.x + z.w), y1 = n(z.y + z.h);
+      var bands = [];
+      // 靠外墙的一侧不重复生成（由 200mm 外墙承担），其余边生成 120mm 内墙；
+      // 两端各延伸半个墙厚，让转角、T 字接头自然连成整体
+      if (y0 > 0) bands.push([x0 - half, y0 - half, (x1 - x0) + WALL_T, WALL_T]);        // 上边
+      if (y1 < FD) bands.push([x0 - half, y1 - half, (x1 - x0) + WALL_T, WALL_T]);       // 下边
+      if (x0 > 0) bands.push([x0 - half, y0 - half, WALL_T, (y1 - y0) + WALL_T]);        // 左边
+      if (x1 < FW) bands.push([x1 - half, y0 - half, WALL_T, (y1 - y0) + WALL_T]);       // 右边
+      for (var b = 0; b < bands.length; b++) {
+        var q = bands[b];
+        // 下层略微外扩的深色 = 内墙的统一描边；上层同款斜线填充 = 墙身
+        // 相邻房间共用同一段墙时两层完全重合，只露出一圈干净的外轮廓
+        under += wallRect(q[0], q[1], q[2], q[3], WALL_EXT);
+        over += wallRect(q[0], q[1], q[2], q[3], 0);
+      }
+    }
+    wallsLayer.innerHTML =
+      '<g fill="#23201d" clip-path="url(#floorClip)">' + under + '</g>' +
+      '<g fill="url(#wallHatch)" clip-path="url(#floorClip)">' + over + '</g>';
+  }
+
+  /* ------------------------------------------------------------------ 尺寸标注 */
+  function dimH(x0, x1, y, extFrom, label, textSide, strong) {
+    if (x1 - x0 < 1) return '';
+    var tick = 92;
+    var s = '<g class="dim' + (strong ? ' strong' : '') + '">';
+    s += '<line x1="' + x0 + '" y1="' + y + '" x2="' + x1 + '" y2="' + y + '"/>';
+    s += '<line x1="' + (x0 - tick) + '" y1="' + (y + tick) + '" x2="' + (x0 + tick) + '" y2="' + (y - tick) + '"/>';
+    s += '<line x1="' + (x1 - tick) + '" y1="' + (y + tick) + '" x2="' + (x1 + tick) + '" y2="' + (y - tick) + '"/>';
+    var extEnd = textSide < 0 ? y - 80 : y + 80;
+    s += '<line x1="' + x0 + '" y1="' + extFrom + '" x2="' + x0 + '" y2="' + extEnd + '"/>';
+    s += '<line x1="' + x1 + '" y1="' + extFrom + '" x2="' + x1 + '" y2="' + extEnd + '"/>';
+    var ty = y + (textSide < 0 ? -98 : 182);
+    var fs = strong ? 178 : 150;
+    s += '<text x="' + ((x0 + x1) / 2) + '" y="' + ty + '" text-anchor="middle" font-size="' + fs + '">' + label + '</text></g>';
+    return s;
+  }
+  function dimV(y0, y1, x, extFrom, label, textSide, strong) {
+    if (y1 - y0 < 1) return '';
+    var tick = 92;
+    var s = '<g class="dim' + (strong ? ' strong' : '') + '">';
+    s += '<line x1="' + x + '" y1="' + y0 + '" x2="' + x + '" y2="' + y1 + '"/>';
+    s += '<line x1="' + (x - tick) + '" y1="' + (y0 + tick) + '" x2="' + (x + tick) + '" y2="' + (y0 - tick) + '"/>';
+    s += '<line x1="' + (x - tick) + '" y1="' + (y1 + tick) + '" x2="' + (x + tick) + '" y2="' + (y1 - tick) + '"/>';
+    var extEnd = textSide < 0 ? x - 80 : x + 80;
+    s += '<line x1="' + extFrom + '" y1="' + y0 + '" x2="' + extEnd + '" y2="' + y0 + '"/>';
+    s += '<line x1="' + extFrom + '" y1="' + y1 + '" x2="' + extEnd + '" y2="' + y1 + '"/>';
+    var tx = x + (textSide < 0 ? -96 : 190), ty = (y0 + y1) / 2;
+    var fs = strong ? 178 : 150;
+    s += '<text x="' + tx + '" y="' + ty + '" text-anchor="middle" font-size="' + fs + '" transform="rotate(-90 ' + tx + ' ' + ty + ')">' + label + '</text></g>';
+    return s;
+  }
+
+  function activeRectForDims() {
+    if (drag) {
+      if (drag.kind === 'create') return drag.rect;
+      var z = findZone(drag.id);
+      if (z) return z;
+    }
+    if (selectedId) {
+      var s = findZone(selectedId);
+      if (s) return s;
+    }
+    return null;
+  }
+
+  function renderDims() {
+    var s = '';
+    // 四周总尺寸
+    s += dimH(0, FW, DIM.top, DIM.extTop, String(FW), -1, true);
+    s += dimH(0, FW, DIM.bottom, DIM.extBottom, String(FW), 1, true);
+    s += dimV(0, FD, DIM.left, DIM.extLeft, String(FD), -1, true);
+    s += dimV(0, FD, DIM.right, DIM.extRight, String(FD), 1, true);
+
+    // 选中 / 正在操作的功能区：顶部和左侧的分段尺寸链
+    var r = activeRectForDims();
+    if (r && r.w >= 1 && r.h >= 1) {
+      var xs = [0, clamp(snap(r.x), 0, FW), clamp(snap(r.x + r.w), 0, FW), FW];
+      for (var i = 0; i < xs.length - 1; i++) {
+        if (xs[i + 1] - xs[i] >= 50) s += dimH(xs[i], xs[i + 1], DIM.chainTop, DIM.extTop, String(xs[i + 1] - xs[i]), -1, false);
+      }
+      var ys = [0, clamp(snap(r.y), 0, FD), clamp(snap(r.y + r.h), 0, FD), FD];
+      for (var j = 0; j < ys.length - 1; j++) {
+        if (ys[j + 1] - ys[j] >= 50) s += dimV(ys[j], ys[j + 1], DIM.chainLeft, DIM.extLeft, String(ys[j + 1] - ys[j]), -1, false);
+      }
+    }
+    dimsLayer.innerHTML = s;
+  }
+
+  /* ------------------------------------------------------------------ 界面同步 */
+  function updateHint() {
+    var sel = selectedZone();
+    if (drag && drag.kind === 'create') {
+      var r = drag.rect;
+      if (r.w >= 50 && r.h >= 50) {
+        hintEl.textContent = '正在框选「' + TYPES[drag.type].name + '」：' + fmtM(r.w) + ' × ' + fmtM(r.h) + ' m（' + ((r.w * r.h) / 1e6).toFixed(1) + '㎡）';
+      } else {
+        hintEl.textContent = '在户型图上拖动，画出「' + TYPES[drag.type].name + '」；再点一次取消';
+      }
+    } else if (sel) {
+      hintEl.textContent = '已选 ' + TYPES[sel.type].name + ' · ' + fmtM(sel.w) + ' × ' + fmtM(sel.h) + ' m（' + fmtArea(sel) + '）：拖四角 / 四边橙色手柄调整大小，拖房间内部移动';
+    } else if (activeTool) {
+      hintEl.textContent = '在户型图上拖动，画出「' + TYPES[activeTool].name + '」；再点一次取消';
+    } else if (zones.length === 0) {
+      hintEl.textContent = '选一个房间功能，在户型图上拖出小房间；会自动生成内墙（最小 0.6 × 0.6 m）';
+    } else {
+      hintEl.textContent = '点选区域可移动 / 缩放；选上方功能可继续添加';
+    }
+    btnDelete.disabled = !sel || !!(drag && drag.kind === 'create');
+  }
+
+  function updateUi() {
+    var sel = selectedZone();
+    var chips = typeRow.querySelectorAll('.type-chip');
+    for (var i = 0; i < chips.length; i++) {
+      var t = chips[i].getAttribute('data-type');
+      chips[i].classList.toggle('is-active', activeTool === t);
+      chips[i].classList.toggle('is-current', !!(sel && sel.type === t));
+    }
+    updateHint();
+    if (coach) {
+      var showCoach = !coachDismissed && !drag && (!!activeTool || zones.length === 0);
+      coach.classList.toggle('hide', !showCoach);
+    }
+  }
+  function resetCoach() {
+    if (!coach) return;
+    coachDismissed = false;
+    coach.textContent = '选一个房间功能，在户型图上拖出小房间';
+    coach.classList.remove('hide');
+  }
+  function hideCoach() {
+    if (coachDismissed) return;
+    coachDismissed = true;
+    if (coach) coach.classList.add('hide');
+  }
+  function render() {
+    renderZones();
+    renderDims();
+    updateUi();
+  }
+
+  /* ------------------------------------------------------------------ 坐标转换与命中 */
+  function clientToFloor(ev) {
+    var pt = svg.createSVGPoint();
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    var m = svg.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    var q = pt.matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
+  }
+  function inFloor(p) { return p.x >= 0 && p.x <= FW && p.y >= 0 && p.y <= FD; }
+  function hitZone(p) {
+    for (var i = zones.length - 1; i >= 0; i--) {
+      var z = zones[i];
+      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) return z;
+    }
+    return null;
+  }
+  function hitHandle(z, p) {
+    // 命中 8 个缩放手柄中的哪一个（取最近的）；手柄在房间内部、避开内墙
+    // 小房间的命中范围随房间尺寸收紧，避免点房间中间也误触到手柄
+    var cs = handleCenters(z), m = handleMetrics(z), md = Math.min(z.w, z.h);
+    var r = Math.max(m.s * 0.5 + 80, 160);
+    r = Math.min(r, Math.max(120, md * 0.22));
+    var best = null, bestD = Infinity;
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i], dx = Math.abs(p.x - c.x), dy = Math.abs(p.y - c.y);
+      if (dx <= r && dy <= r) {
+        var d = dx + dy;
+        if (d < bestD) { bestD = d; best = c.k; }
+      }
+    }
+    return best;
+  }
+
+  /* ------------------------------------------------------------------ 指针交互 */
+  function onPointerDown(ev) {
+    if (ev.button !== undefined && ev.pointerType === 'mouse' && ev.button !== 0) return;
+    ev.preventDefault();
+    var p = clientToFloor(ev);
+    hideCoach();
+
+    // 1) 正在使用房间功能工具：拖出新功能区
+    if (activeTool) {
+      if (!inFloor(p)) return;
+      var sx = snap(clamp(p.x, 0, FW)), sy = snap(clamp(p.y, 0, FD));
+      drag = {
+        kind: 'create', type: activeTool, pointerId: ev.pointerId, startX: sx, startY: sy,
+        rect: { x: sx, y: sy, w: 0, h: 0 }, invalid: false, moved: false
+      };
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      render();
+      return;
+    }
+
+    // 2) 先判断是否抓到选中区域四角 / 四边的缩放手柄
+    var sel = selectedZone();
+    var hk = sel && inFloor(p) ? hitHandle(sel, p) : null;
+    if (hk) {
+      drag = {
+        kind: 'resize', handle: hk, id: sel.id, pointerId: ev.pointerId,
+        orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, invalid: false, moved: false
+      };
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      render();
+      return;
+    }
+
+    // 3) 命中已有功能区：选中并开始拖动
+    var z = inFloor(p) ? hitZone(p) : null;
+    if (z) {
+      selectedId = z.id;
+      drag = {
+        kind: 'move', id: z.id, pointerId: ev.pointerId,
+        startPX: p.x, startPY: p.y, orig: { x: z.x, y: z.y, w: z.w, h: z.h }, invalid: false, moved: false
+      };
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+      render();
+      return;
+    }
+
+    // 4) 点到空白处：取消选择
+    if (selectedId !== null) { selectedId = null; render(); }
+  }
+
+  function onPointerMove(ev) {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    ev.preventDefault();
+    var p = clientToFloor(ev);
+
+    if (drag.kind === 'create') {
+      var ex = snap(clamp(p.x, 0, FW)), ey = snap(clamp(p.y, 0, FD));
+      var x = Math.min(drag.startX, ex), y = Math.min(drag.startY, ey);
+      var w = Math.abs(ex - drag.startX), h = Math.abs(ey - drag.startY);
+      drag.rect = { x: x, y: y, w: w, h: h };
+      drag.moved = w >= 50 || h >= 50;
+      drag.invalid = (w >= MIN_SIZE && h >= MIN_SIZE) ? overlapsOthers(drag.rect, null) : false;
+      render();
+      return;
+    }
+
+    var z = findZone(drag.id);
+    if (!z) return;
+
+    if (drag.kind === 'move') {
+      var dx = snap(p.x - drag.startPX), dy = snap(p.y - drag.startPY);
+      var nx = clamp(snap(drag.orig.x + dx), 0, FW - z.w);
+      var ny = clamp(snap(drag.orig.y + dy), 0, FD - z.h);
+      if (nx !== z.x || ny !== z.y) drag.moved = true;
+      z.x = nx; z.y = ny;
+      drag.invalid = overlapsOthers(z, z.id);
+    } else if (drag.kind === 'resize') {
+      var k = drag.handle || 'se';
+      var x0 = drag.orig.x, y0 = drag.orig.y, x1 = x0 + drag.orig.w, y1 = y0 + drag.orig.h;
+      var px = clamp(snap(p.x), 0, FW), py = clamp(snap(p.y), 0, FD);
+      if (k.indexOf('w') >= 0) x0 = clamp(px, 0, x1 - MIN_SIZE);
+      else if (k.indexOf('e') >= 0) x1 = clamp(px, x0 + MIN_SIZE, FW);
+      if (k.indexOf('n') >= 0) y0 = clamp(py, 0, y1 - MIN_SIZE);
+      else if (k.indexOf('s') >= 0) y1 = clamp(py, y0 + MIN_SIZE, FD);
+      var nw = x1 - x0, nh = y1 - y0;
+      if (nw !== z.w || nh !== z.h || z.x !== x0 || z.y !== y0) drag.moved = true;
+      z.x = x0; z.y = y0; z.w = nw; z.h = nh;
+      drag.invalid = overlapsOthers(z, z.id);
+    }
+    render();
+  }
+
+  function finishPointer(ev) {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    try { svg.releasePointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+    var d = drag;
+    drag = null;
+
+    if (d.kind === 'create') {
+      var r = d.rect || { x: 0, y: 0, w: 0, h: 0 };
+      if (!d.moved) { render(); return; }
+      if (r.w < MIN_SIZE || r.h < MIN_SIZE) {
+        toast('功能区最小 0.6 × 0.6 m');
+        render();
+        return;
+      }
+      if (overlapsOthers(r, null)) {
+        toast('和已有功能区重叠了，换个位置试试');
+        render();
+        return;
+      }
+      var nz = { id: makeId(), type: d.type, x: r.x, y: r.y, w: r.w, h: r.h };
+      zones.push(nz);
+      selectedId = nz.id;
+      activeTool = null;             // 画完自动放下工具，方便继续调整
+      save();
+      hideCoach();
+      render();
+      toast('已添加' + TYPES[nz.type].name + ' ' + fmtM(nz.w) + ' × ' + fmtM(nz.h) + ' m');
+      return;
+    }
+
+    // move / resize
+    var z = findZone(d.id);
+    if (!z) { render(); return; }
+    if (d.invalid) {
+      z.x = d.orig.x; z.y = d.orig.y; z.w = d.orig.w; z.h = d.orig.h;
+      toast('功能区不能重叠，已恢复原位');
+      render();
+      return;
+    }
+    if (d.moved) save();
+    render();
+  }
+
+  function onPointerCancel(ev) {
+    if (!drag) return;
+    if (drag.kind === 'move' || drag.kind === 'resize') {
+      var z = findZone(drag.id);
+      if (z) { z.x = drag.orig.x; z.y = drag.orig.y; z.w = drag.orig.w; z.h = drag.orig.h; }
+    }
+    drag = null;
+    render();
+  }
+
+  /* ------------------------------------------------------------------ 按钮事件 */
+  typeRow.addEventListener('click', function (ev) {
+    var chip = ev.target.closest ? ev.target.closest('.type-chip') : null;
+    if (!chip) return;
+    var t = chip.getAttribute('data-type');
+    if (!TYPES[t]) return;
+    if (activeTool === t) { activeTool = null; }
+    else { activeTool = t; selectedId = null; }
+    if (activeTool) {
+      resetCoach();
+      coach.textContent = '在户型图上拖出「' + TYPES[t].name + '」小房间';
+    } else {
+      coachDismissed = true;
+      if (coach) coach.classList.add('hide');
+    }
+    render();
+  });
+
+  btnPreset.addEventListener('click', function () {
+    zones = presetZones();
+    selectedId = 'p-bedroom';
+    activeTool = null;
+    drag = null;
+    uidSeq = Math.max(uidSeq, 1);
+    save();
+    coachDismissed = true;
+    if (coach) coach.classList.add('hide');
+    render();
+    toast('已载入示例布局，可拖动 / 缩放 / 删除后重新划分');
+  });
+
+  btnClear.addEventListener('click', function () {
+    if (!zones.length) { toast('图纸还是空的'); return; }
+    zones = [];
+    selectedId = null;
+    activeTool = null;
+    drag = null;
+    save();
+    resetCoach();
+    render();
+    toast('已清空，选一个房间功能开始划分吧');
+  });
+
+  btnDelete.addEventListener('click', function () {
+    var z = selectedZone();
+    if (!z) return;
+    zones = zones.filter(function (item) { return item.id !== z.id; });
+    selectedId = null;
+    drag = null;
+    save();
+    render();
+    toast('已删除' + TYPES[z.type].name);
+  });
+
+  svg.addEventListener('pointerdown', onPointerDown);
+  svg.addEventListener('pointermove', onPointerMove);
+  svg.addEventListener('pointerup', finishPointer);
+  svg.addEventListener('pointercancel', onPointerCancel);
+  svg.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
+  /* ------------------------------------------------------------------ 初始化 */
+  function init() {
+    var saved = load();
+    if (saved && saved.length) {
+      zones = saved;
+      selectedId = zones[0].id;
+      coachDismissed = true;
+      if (coach) coach.classList.add('hide');
+    } else {
+      zones = [];
+      selectedId = null;
+      resetCoach();
+    }
+    render();
+  }
+
+  // 供后续 3D 房间 / 游戏本体对接：读取当前分区、获取地面坐标在屏幕上的位置
+  window.RoomFunctions = {
+    getZones: function () {
+      return zones.map(function (z) { return { id: z.id, type: z.type, x: z.x, y: z.y, w: z.w, h: z.h }; });
+    },
+    projectFloor: function (x, y) {
+      var pt = svg.createSVGPoint();
+      pt.x = x; pt.y = y;
+      var m = svg.getScreenCTM();
+      if (!m) return { x: 0, y: 0 };
+      var q = pt.matrixTransform(m);
+      return { x: q.x, y: q.y };
+    }
+  };
+
+  init();
+})();
+</script>
+</body>
+</html>

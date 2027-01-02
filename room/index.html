@@ -1,0 +1,1978 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#c7e6ef">
+<title>暖屋日记 · 空房间</title>
+<style>
+  html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: linear-gradient(#a3d7ec, #d4ecf0 50%, #fbf1de); touch-action: none; overscroll-behavior: none; }
+  * { -webkit-tap-highlight-color: transparent; }
+  body { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+  /* 统一按钮尺寸：顶部圆形按钮 48px，底部主按钮高 48px，面板小按钮高 28px */
+  :root { --ctrl-round: 48px; --btn-pill-h: 48px; --btn-sm-h: 28px; }
+  .bottom-bar {
+    position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 12; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 16px);
+  }
+  .plan-btn, .furni-btn {
+    box-sizing: border-box;
+    display: inline-flex; align-items: center; gap: 8px;
+    height: var(--btn-pill-h); padding: 0 16px 0 8px;
+    border-radius: 999px; background: #fff8ea; border: 2px solid #f2e0c2;
+    color: #5a4130; font-family: inherit; font-size: 14px; font-weight: 800; letter-spacing: .5px;
+    text-decoration: none; white-space: nowrap; cursor: pointer;
+    box-shadow: 0 4px 0 rgba(171, 126, 80, .24), 0 12px 24px rgba(72, 52, 34, .16);
+    transition: transform .1s ease, box-shadow .1s ease, background .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .plan-btn .ico, .furni-btn .ico {
+    width: 32px; height: 32px; flex: none; border-radius: 50%;
+    display: grid; place-items: center;
+    background: linear-gradient(180deg, #f8c76d, #eda448);
+    box-shadow: inset 0 -2px 0 rgba(150, 92, 30, .18);
+    color: #fff9ee; transition: background .15s ease, color .15s ease;
+  }
+  .furni-btn .ico {
+    background: linear-gradient(180deg, #8fcdc4, #5fa89f);
+    box-shadow: inset 0 -2px 0 rgba(35, 95, 88, .18);
+  }
+  .plan-btn .ico svg, .furni-btn .ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .plan-btn:hover, .furni-btn:hover { background: #fffdf6; }
+  .plan-btn:active, .furni-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(171, 126, 80, .24), 0 5px 12px rgba(72, 52, 34, .12); }
+  .furni-btn.active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; box-shadow: 0 4px 0 rgba(170, 110, 40, .26), 0 12px 24px rgba(72, 52, 34, .16); }
+  .furni-btn.active .ico { background: rgba(255, 250, 240, .3); color: #fffaf0; }
+
+  /* 家具面板（点击「放置家具」弹出） */
+  .furni-panel {
+    position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 11; width: min(540px, calc(100vw - 20px)); padding: 10px 10px 9px;
+    display: flex; flex-direction: column; gap: 7px;
+    background: #fff9ee; border: 2px solid #f1dfc3; border-radius: 20px;
+    box-shadow: 0 10px 28px rgba(72, 52, 34, .20);
+  }
+  .furni-panel[hidden] { display: none; }
+  .furni-head { display: flex; align-items: center; gap: 9px; padding: 0 2px; }
+  .furni-prev {
+    flex: none; width: 58px; height: 52px; border-radius: 13px;
+    background: linear-gradient(180deg, #fff6e6, #f9ecd8); border: 1.5px solid #eddfc8;
+    display: grid; place-items: center; overflow: hidden;
+  }
+  .furni-prev canvas { display: block; width: 58px; height: 52px; }
+  .furni-prev-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .furni-prev-text strong { color: #5a4130; font-size: 13px; font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .furni-tip {
+    color: #8a7460; font-size: 10.5px; font-weight: 700; line-height: 1.35;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .furni-tools { flex: none; display: grid; grid-template-columns: repeat(2, auto); grid-auto-rows: var(--btn-sm-h); gap: 5px; }
+  .mini-btn {
+    height: var(--btn-sm-h); padding: 0 9px; border-radius: 999px; border: 1.5px solid #e6d2b3;
+    background: #fffdf8; color: #6b4d37; font-family: inherit; font-size: 11px; font-weight: 800;
+    white-space: nowrap; cursor: pointer; transition: transform .08s ease, opacity .12s ease;
+  }
+  .mini-btn:active { transform: scale(.95); }
+  .mini-btn.danger { border-color: #efc9bb; background: #fbe8e1; color: #b5452e; }
+  .mini-btn.warn { border-color: #f0d2a8; background: #fff6e6; color: #9a5b1f; }
+  .mini-btn.wide { grid-column: 1 / -1; }
+  .mini-btn:disabled { opacity: .38; pointer-events: none; }
+  .furni-cats { display: flex; gap: 6px; overflow-x: auto; padding: 0 1px; scrollbar-width: none; touch-action: pan-x; }
+  .furni-cats::-webkit-scrollbar { display: none; }
+  .cat-btn {
+    flex: none; height: var(--btn-sm-h); padding: 0 11px; border-radius: 999px;
+    border: 1.5px solid #e6d7c1; background: #fffdf8; color: #6b5644;
+    font-family: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+    transition: transform .08s ease, background .12s ease, border-color .12s ease, color .12s ease;
+  }
+  .cat-btn:active { transform: scale(.95); }
+  .cat-btn.active { background: #5fa89f; border-color: #4b948c; color: #fffaf0; }
+  .cat-btn.grid-btn { margin-left: auto; }
+  .cat-btn.grid-btn.active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
+  .furni-list { display: flex; gap: 7px; overflow-x: auto; padding: 1px 1px 3px; scrollbar-width: none; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+  .furni-list::-webkit-scrollbar { display: none; }
+  .furni-chip {
+    flex: none; width: 66px; height: 78px; padding: 5px 2px 4px; border-radius: 14px;
+    border: 1.5px solid #e8d8c0; background: #fffdf8;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px;
+    color: #5a4130; font-family: inherit; font-size: 10.5px; font-weight: 800; cursor: pointer;
+    transition: transform .08s ease, background .12s ease, border-color .12s ease, color .12s ease;
+  }
+  .furni-chip canvas { display: block; width: 48px; height: 44px; flex: none; }
+  .furni-chip span { height: 14px; line-height: 14px; white-space: nowrap; }
+  .furni-chip:active { transform: scale(.95); }
+  .furni-chip.active { background: #f3b55c; border-color: #d9963c; color: #fffaf0; }
+  .furni-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 10px; font-weight: 700; color: #9b8976; }
+  .furni-foot a { color: #a05a28; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; padding: 3px 2px; }
+
+  /* 所有界面按钮禁止被双指 / 双击缩放；只有家具分类横条允许横向滑动 */
+  button, a { touch-action: none; }
+  .furni-list button, .furni-cats button { touch-action: pan-x; }
+
+  /* 左上角：模拟人生建造模式同款「墙体显示」按钮，点击在 全高 / 剖切 / 隐藏 之间循环 */
+  .wall-ctrl {
+    position: fixed; left: calc(14px + env(safe-area-inset-left, 0px)); top: calc(14px + env(safe-area-inset-top, 0px)); z-index: 10;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .wall-btn {
+    width: var(--ctrl-round); height: var(--ctrl-round); padding: 0; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer;
+    background: #fff8ea; border: 2px solid #f0dfc4; color: #6b4d37;
+    box-shadow: 0 4px 0 rgba(171, 126, 80, .22), 0 8px 18px rgba(72, 52, 34, .14);
+    transition: transform .1s ease, background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wall-btn .ico { width: 28px; height: 28px; display: grid; place-items: center; }
+  .wall-btn svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .wall-btn:active { transform: scale(.94); }
+  .wall-btn.mode-full { background: #f3b55c; border-color: #d9963c; color: #fffaf0; box-shadow: 0 4px 0 rgba(170, 110, 40, .26), 0 8px 18px rgba(72, 52, 34, .16); }
+  .wall-btn.mode-cut { background: #fff8ea; border-color: #e7bd84; color: #b07633; }
+  .wall-btn.mode-down { background: #f8f1e5; border-color: #e4d7c3; color: #a08c76; box-shadow: 0 3px 0 rgba(171, 126, 80, .16), 0 6px 14px rgba(72, 52, 34, .10); }
+  .wall-caption, .zoom-caption {
+    padding: 2px 10px; border-radius: 999px; background: rgba(255, 248, 234, .94); border: 1.5px solid #efdfc6;
+    color: #6a4f38; font-size: 10.5px; font-weight: 800; letter-spacing: .4px; white-space: nowrap; line-height: 1.35;
+    box-shadow: 0 2px 6px rgba(72, 52, 34, .10);
+  }
+
+  .zoom-ctrl {
+    position: fixed; right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(14px + env(safe-area-inset-top, 0px)); z-index: 10;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .zoom-btn {
+    width: var(--ctrl-round); height: var(--ctrl-round); padding: 0; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer;
+    background: #fff8ea; border: 2px solid #f0dfc4; color: #6b4d37;
+    box-shadow: 0 3px 0 rgba(171, 126, 80, .20), 0 6px 14px rgba(72, 52, 34, .12);
+    transition: transform .1s ease, background .15s ease, opacity .12s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .zoom-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  .zoom-btn:active { transform: scale(.93); }
+  .zoom-btn:disabled { opacity: .35; pointer-events: none; }
+
+  .hint-toast {
+    position: fixed; left: 50%; top: calc(68px + env(safe-area-inset-top, 0px)); transform: translate(-50%, -6px); z-index: 11;
+    max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 12px;
+    background: rgba(48, 37, 28, .9); color: #fff8ec; font-size: 12px; font-weight: 700; line-height: 1.4; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .2s ease;
+  }
+  .hint-toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<canvas id="room" role="img" aria-label="柔和彩色 3D 渲 2D 风格的轴侧空房间：室内宽 5 米、深 6 米、墙高 2.8 米，奶油色与薄荷色墙面、原木拼板地板，可根据功能区划分显示内墙"></canvas>
+<div class="wall-ctrl">
+  <button class="wall-btn mode-full" id="wallBtn" type="button" aria-label="切换墙体显示模式：全高、剖切、隐藏">
+    <span class="ico" id="wallIco" aria-hidden="true"></span>
+  </button>
+  <span class="wall-caption" id="wallCaption">全高</span>
+</div>
+<div class="zoom-ctrl" aria-label="缩放房间">
+  <button class="zoom-btn" id="zoomIn" type="button" aria-label="放大房间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="zoom-btn" id="zoomOut" type="button" aria-label="缩小房间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  <button class="zoom-btn" id="zoomReset" type="button" aria-label="恢复默认大小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <span class="zoom-caption" id="zoomCaption">1×</span>
+</div>
+<div class="hint-toast" id="hintToast" role="status" aria-live="polite"></div>
+
+<div class="furni-panel" id="furniPanel" hidden>
+  <div class="furni-head">
+    <div class="furni-prev"><canvas id="furniPreview"></canvas></div>
+    <div class="furni-prev-text">
+      <strong id="furniName">家具预览</strong>
+      <span class="furni-tip" id="furniTip">选一件家具查看，再点地板放置</span>
+    </div>
+    <div class="furni-tools">
+      <button class="mini-btn" id="furniRotate" type="button" disabled>旋转</button>
+      <button class="mini-btn danger" id="furniDelete" type="button" disabled>删除</button>
+      <button class="mini-btn warn wide" id="furniClear" type="button">清空家具</button>
+    </div>
+  </div>
+  <div class="furni-cats" id="furniCats"></div>
+  <div class="furni-list" id="furniList"></div>
+  <div class="furni-foot">
+    <span>家具线条不完整？</span>
+    <a href="editor.html">进入家具修复台 →</a>
+  </div>
+</div>
+
+<div class="bottom-bar">
+  <a class="plan-btn" href="layout.html" aria-label="划分功能区，打开平面布局图纸">
+    <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 4v16M10 13h10"/></svg></span>
+    <span>划分功能区</span>
+  </a>
+  <button class="furni-btn" id="furniBtn" type="button" aria-expanded="false">
+    <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12V9a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M4 12a1.5 1.5 0 0 1 3 0v2h10v-2a1.5 1.5 0 0 1 3 0v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zM6 18v2M18 18v2"/></svg></span>
+    <span>放置家具</span>
+  </button>
+</div>
+<script src="api-config.js"></script>
+<script src="furniture-data.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('room');
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  /* ------------------------------------------------------------------ 相机与尺寸（1 单位 = 1 米） */
+  var TAU = Math.PI * 2;
+  var YAW = 38 * Math.PI / 180;      // 和《暖屋日记》小屋同一套视角：更柔和的等距感
+  var PITCH = 32 * Math.PI / 180;
+  var CY = Math.cos(YAW), SY = Math.sin(YAW);
+  var CP = Math.cos(PITCH), SP = Math.sin(PITCH);
+
+  var HW = 2.50;      // 室内半宽（x 方向总宽 5.0m）
+  var HD = 3.00;      // 室内半深（z 方向总深 6.0m）
+  var WH = 2.80;      // 墙高 2.8m
+  var WT = 0.20;      // 墙体厚度 20cm
+  var RIM = 0.20;     // 地板前沿白色包边 20cm
+  var SLAB = 0.26;    // 地板底座厚度
+
+  var X0 = -HW - WT, X1 = HW + RIM;
+  var Z0 = -HD - WT, Z1 = HD + RIM;
+
+  // 与「功能区划分」页共享的存档：x/y 为平面坐标（mm），x 沿 5m 宽、y 沿 6m 深
+  var WALL_STORE_KEY = 'warmhouse_room_functions_plan_v1';
+  var WALL_MODE_KEY = 'warmhouse_room_wall_mode';
+  var ZONE_FW = 5000, ZONE_FD = 6000;
+  var INT_WALL_T = 0.12;          // 内墙厚 120mm，与平面图一致
+  // 模拟人生建造模式同款三档墙体显示：
+  //   full = 全高（内墙 2.8m，与外墙同高）；cut = 剖切（自动降低以便看进小房间）；down = 隐藏内墙
+  var WALL_MODES = ['full', 'cut', 'down'];
+  var WALL_HEIGHTS = { full: WH, cut: 0.10, down: 0 };
+  var WALL_LABELS = { full: '全高', cut: '剖切', down: '隐藏' };
+  var WALL_ICONS = {
+    full: '<svg viewBox="0 0 24 24"><path d="M4 20.5V4.5h16v16M4 10h16M4 15h16M9 4.5V10M15 10v5M9 15v5.5"/></svg>',
+    cut: '<svg viewBox="0 0 24 24"><path d="M4 20.5V12h16v8.5M4 16.2h16M9 12v4.2M15 16.2v4.3"/><path d="M4 8.2h16" stroke-dasharray="2.4 3.2"/><path d="M8.5 4.5h7" stroke-dasharray="2.4 3.2"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="M3.5 19.5h17M5 19.5v-2.3h14v2.3" /><path d="M5 11.5V6a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v5.5" stroke-dasharray="2.6 3.2"/></svg>'
+  };
+  // 内墙配色：带一点纵向渐变，和外侧奶油墙 / 薄荷墙统一，又比外墙稍亮
+  var INT_TOP = '#fffaf2';
+  var INT_X = { top: '#f4debf', bot: '#e7c89f' };
+  var INT_Z = { top: '#fdf2df', bot: '#f5dfc0' };
+
+  /* ------------------------------------------------------------------ 基础家具数据（1 单位 = 1 米）
+   * 每件家具由若干 3D 方块拼成：[x0, x1, y0, y1, z0, z1, 颜色]，以占地中心为原点，正面朝 +z
+   */
+  var FURNI_STORE_KEY = 'warmhouse_room_furniture_v1';
+  // 家具基础数据与管理员修复覆盖由 furniture-data.js 提供（空房间 / 家具修复台共用）
+  var FURNI_ORDER = window.FurniStore.getOrder ? window.FurniStore.getOrder() : window.FURNI_BASE.order;
+  var FURNI_CATS = window.FurniStore.getCats ? window.FurniStore.getCats() : window.FURNI_BASE.cats;
+  var FURNI_TYPES = window.FurniStore.getTypes();
+
+  var W = 0, H = 0, DPR = 1, scale = 40, ox = 0, oy = 0, LW = 1.8;
+  var INK = '#6a4938';               // 暖可可色描边，和《暖屋日记》一致
+  var LIGHT = norm3([-0.34, 0.86, 0.40]);  // 主光方向：左上偏前
+
+  var wallBtn = document.getElementById('wallBtn');
+  var wallIco = document.getElementById('wallIco');
+  var wallCaption = document.getElementById('wallCaption');
+  var hintToast = document.getElementById('hintToast');
+  var zoomInBtn = document.getElementById('zoomIn');
+  var zoomOutBtn = document.getElementById('zoomOut');
+  var zoomResetBtn = document.getElementById('zoomReset');
+  var zoomCaption = document.getElementById('zoomCaption');
+  var furniBtn = document.getElementById('furniBtn');
+  var furniPanel = document.getElementById('furniPanel');
+  var furniCats = document.getElementById('furniCats');
+  var furniList = document.getElementById('furniList');
+  var furniPreview = document.getElementById('furniPreview');
+  var furniName = document.getElementById('furniName');
+  var furniTip = document.getElementById('furniTip');
+  var furniRotate = document.getElementById('furniRotate');
+  var furniDelete = document.getElementById('furniDelete');
+  var furniClear = document.getElementById('furniClear');
+  var wallMode = 'full';
+  var interiorBoxes = [];
+  var hintTimer = null;
+  var furniture = [];
+  var furniSeq = 1;
+  var furnitureMode = false;
+  var furniCat = FURNI_CATS[0].id;
+  var placingType = null;
+  var placingRot = 0;
+  var selectedFurniId = null;
+  var ghost = null;
+  var activePointers = {};
+  var pointerGesture = null;
+  var gridMode = false;
+  var GRID_SIZE = 0.5;
+  var GRID_STORE_KEY = 'warmhouse_room_grid_mode';
+  var viewZoom = 1, panX = 0, panY = 0;
+  var MIN_ZOOM = 0.75, MAX_ZOOM = 5.0;
+  var baseScale = 40, baseOx = 0, baseOy = 0, baseCx = 0, baseCy = 0;
+
+  function norm3(v) {
+    var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+  function raw(x, y, z) {
+    return [x * CY - z * SY, x * SP * SY - y * CP + z * SP * CY];
+  }
+  function P(x, y, z) {
+    var r = raw(x, y, z);
+    return [ox + r[0] * scale, oy + r[1] * scale];
+  }
+  function fit() {
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    var xs = [X0, X1], ys = [-SLAB, WH], zs = [Z0, Z1];
+    for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) for (var k = 0; k < 2; k++) {
+      var r = raw(xs[i], ys[j], zs[k]);
+      if (r[0] < minX) minX = r[0]; if (r[0] > maxX) maxX = r[0];
+      if (r[1] < minY) minY = r[1]; if (r[1] > maxY) maxY = r[1];
+    }
+    var bw = maxX - minX, bh = maxY - minY;
+    var padX = Math.max(14, W * 0.05), padY = Math.max(16, H * 0.05);
+    // 底部给按钮留出空间，房间居中在按钮上方
+    var btnReserve = Math.min(112, Math.max(80, H * 0.115));
+    var availH = Math.max(160, H - btnReserve);
+    baseScale = Math.min((W - padX * 2) / bw, (availH - padY * 2) / bh);
+    baseCx = W / 2;
+    baseCy = availH / 2;
+    baseOx = baseCx - (minX + maxX) / 2 * baseScale;
+    baseOy = baseCy - (minY + maxY) / 2 * baseScale;
+    LW = Math.max(1.25, Math.min(2.05, Math.min(W, H) / 470 + 0.55));
+    applyView();
+    clampPan();
+  }
+  // 缩放 / 平移只作用在房间画面上，不缩放顶部、底部和家具面板的按钮
+  function applyView() {
+    scale = baseScale * viewZoom;
+    ox = baseCx + panX + (baseOx - baseCx) * viewZoom;
+    oy = baseCy + panY + (baseOy - baseCy) * viewZoom;
+  }
+  function clampPan() {
+    var mx = W * (0.25 + 0.55 * viewZoom);
+    var my = H * (0.25 + 0.55 * viewZoom);
+    panX = Math.min(mx, Math.max(-mx, panX));
+    panY = Math.min(my, Math.max(-my, panY));
+  }
+  function updateZoomUI() {
+    if (zoomInBtn) zoomInBtn.disabled = viewZoom >= MAX_ZOOM - 0.001;
+    if (zoomOutBtn) zoomOutBtn.disabled = viewZoom <= MIN_ZOOM + 0.001;
+    if (zoomResetBtn) zoomResetBtn.disabled = Math.abs(viewZoom - 1) < 0.001 && Math.abs(panX) < 1 && Math.abs(panY) < 1;
+    if (zoomCaption) zoomCaption.textContent = (Math.round(viewZoom * 100) / 100) + '×';
+  }
+  function zoomAt(factor, sx, sy) {
+    var rx = (sx - ox) / scale, ry = (sy - oy) / scale;
+    var nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewZoom * factor));
+    if (Math.abs(nz - viewZoom) < 0.0001) return;
+    var ns = baseScale * nz;
+    var nox = sx - rx * ns, noy = sy - ry * ns;
+    viewZoom = nz;
+    panX = nox - baseCx - (baseOx - baseCx) * nz;
+    panY = noy - baseCy - (baseOy - baseCy) * nz;
+    clampPan(); applyView(); draw(); updateZoomUI();
+  }
+  function resetView() {
+    viewZoom = 1; panX = 0; panY = 0;
+    applyView(); draw(); updateZoomUI();
+  }
+  function resize() {
+    W = Math.max(200, window.innerWidth || 360);
+    H = Math.max(200, window.innerHeight || 640);
+    DPR = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    var pw = Math.round(W * DPR), ph = Math.round(H * DPR);
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+    fit();
+    draw();
+    updateZoomUI();
+  }
+
+  /* ------------------------------------------------------------------ 3D 绘制工具 */
+  function path3(pts) {
+    ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      var p = P(pts[i][0], pts[i][1], pts[i][2]);
+      if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+    }
+    ctx.closePath();
+  }
+  function fill3(pts, fill) {
+    path3(pts);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  function stroke3(pts, color, lw) {
+    path3(pts);
+    ctx.strokeStyle = color || INK;
+    ctx.lineWidth = lw || LW;
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 2.6;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+  }
+  function shape3(pts, fill, lw) {
+    fill3(pts, fill);
+    stroke3(pts, INK, lw || LW);
+  }
+  function line3(a, b, color, lw) {
+    var p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+    ctx.strokeStyle = color || INK; ctx.lineWidth = lw || LW; ctx.lineCap = 'butt'; ctx.stroke();
+  }
+  function gradY(x, z, yTop, yBot, stops) {
+    var a = P(x, yTop, z), b = P(x, yBot, z);
+    var g = ctx.createLinearGradient(0, a[1], 0, b[1]);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  }
+  function gradAlong(a3, b3, stops) {
+    var a = P(a3[0], a3[1], a3[2]), b = P(b3[0], b3[1], b3[2]);
+    var g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  }
+  function softCircle(x, y, r, stops) {
+    var g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  }
+  function clip3(pts, fn) {
+    ctx.save(); path3(pts); ctx.clip(); fn(); ctx.restore();
+  }
+
+  /* ------------------------------------------------------------------ 几何 */
+  var backR = [[-HW, 0, -HD], [HW, 0, -HD], [HW, WH, -HD], [-HW, WH, -HD]];        // 右墙内表面（暖奶油色）
+  var backL = [[-HW, 0, -HD], [-HW, 0, HD], [-HW, WH, HD], [-HW, WH, -HD]];        // 左墙内表面（薄荷绿）
+  var floorTop = [[X0, 0, Z0], [X1, 0, Z0], [X1, 0, Z1], [X0, 0, Z1]];            // 地板 + 白色包边
+  var floorInner = [[-HW, 0, -HD], [HW, 0, -HD], [HW, 0, HD], [-HW, 0, HD]];       // 原木拼板区域
+  var topCap = [[X0, WH, Z0], [HW, WH, Z0], [HW, WH, -HD], [-HW, WH, -HD], [-HW, WH, HD], [X0, WH, HD]]; // L 形墙顶剖切面
+  var rightEnd = [[HW, 0, Z0], [HW, 0, -HD], [HW, WH, -HD], [HW, WH, Z0]];         // 右墙端面
+  var leftEnd = [[X0, 0, HD], [-HW, 0, HD], [-HW, WH, HD], [X0, WH, HD]];          // 左墙端面
+  var sideFloorX = [[X1, 0, Z0], [X1, 0, Z1], [X1, -SLAB, Z1], [X1, -SLAB, Z0]];   // 底座 +x 侧面
+  var sideFloorZ = [[X0, 0, Z1], [X1, 0, Z1], [X1, -SLAB, Z1], [X0, -SLAB, Z1]];   // 底座 +z 侧面
+
+  // 拼木板：沿 x 方向铺 12 条，每条 0.5m，带错缝
+  var PLANK_TONES = ['#f2c99c', '#edc191', '#f4cea3', '#e9bb89', '#f0c696', '#eec395'];
+  var ROW_TONE = [0, 1, 0, 2, 1, 3, 0, 2, 1, 0, 3, 1];
+  var ROW_JOINT = [0.90, 2.70, 1.60, 3.40, 0.40, 2.10, 3.00, 0.70,2.40, 1.30, 3.60, 0.20];
+
+  /* ------------------------------------------------------------------ 背景：柔和的天空、暖阳光晕与软云 */
+  function drawCloud(cx, cy, s, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.arc(cx - s * 1.02, cy + s * 0.08, s * 0.48, 0, TAU);
+    ctx.arc(cx - s * 0.38, cy - s * 0.28, s * 0.60, 0, TAU);
+    ctx.arc(cx + s * 0.30, cy - s * 0.14, s * 0.50, 0, TAU);
+    ctx.arc(cx + s * 0.86, cy + s * 0.12, s * 0.40, 0, TAU);
+    ctx.rect(cx - s * 1.05, cy + s * 0.10, s * 1.92, s * 0.46);
+    ctx.fill();
+    // 云朵底部一点点奶油色，柔软不发灰
+    ctx.globalAlpha = alpha * 0.5;
+    ctx.fillStyle = '#f6e9d4';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s * 0.50, s * 0.96, s * 0.13, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#a3d7ec');
+    g.addColorStop(0.48, '#d4ecf0');
+    g.addColorStop(1, '#fbf1de');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 暖阳光晕
+    var sx = W * 0.22, sy = H * 0.15, sr = Math.min(W, H) * 0.46;
+    var sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    sg.addColorStop(0, 'rgba(255,247,203,.88)');
+    sg.addColorStop(0.34, 'rgba(255,243,197,.36)');
+    sg.addColorStop(1, 'rgba(255,243,197,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.fill();
+
+    // 软云
+    var s = Math.min(W, H);
+    drawCloud(W * 0.14, H * 0.115, s * 0.050, 0.94);
+    drawCloud(W * 0.86, H * 0.185, s * 0.042, 0.88);
+    drawCloud(W * 0.08, H * 0.35, s * 0.028, 0.62);
+    drawCloud(W * 0.90, H * 0.075, s * 0.022, 0.70);
+
+    // 底部暖雾
+    var hg = ctx.createLinearGradient(0, H * 0.70, 0, H);
+    hg.addColorStop(0, 'rgba(255,244,222,0)');
+    hg.addColorStop(1, 'rgba(255,246,228,.72)');
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, H * 0.70, W, H * 0.30);
+  }
+
+  function drawRoomShadow() {
+    var c = P((X0 + X1) / 2 - 0.10, -SLAB, (Z0 + Z1) / 2 + 0.10);
+    ctx.save();
+    ctx.translate(c[0], c[1] + Math.max(10, scale * 0.24));
+    ctx.scale(1, 0.32);
+    var r = Math.min(W, H) * 0.54;
+    var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, 'rgba(78, 98, 108, .26)');
+    g.addColorStop(0.5, 'rgba(78, 98, 108, .13)');
+    g.addColorStop(0.8, 'rgba(78, 98, 108, .04)');
+    g.addColorStop(1, 'rgba(78, 98, 108, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  /* ------------------------------------------------------------------ 地板：底座侧面 + 白色包边 + 原木拼板 */
+  function drawFloor() {
+    // 底座侧面（暖木色）
+    shape3(sideFloorX, gradY(X1, 0, 0, -SLAB, [[0, '#eec092'], [1, '#cd9767']]), LW);
+    shape3(sideFloorZ, gradY(0, Z1, 0, -SLAB, [[0, '#f2c89b'], [1, '#d7a172']]), LW);
+
+    // 白色包边顶面
+    fill3(floorTop, '#fff7e8');
+    clip3(floorTop, function () {
+      fill3([[X0, 0, Z0], [X1, 0, Z0], [X1, 0, HD + RIM], [X0, 0, HD + RIM]],
+        gradAlong([0, 0, Z0], [0, 0, Z1], [[0, 'rgba(214,190,158,.18)'], [0.55, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,.42)']]));
+    });
+    stroke3(floorTop, INK, LW);
+
+    // 原木拼板
+    fill3(floorInner, '#edc191');
+    var rowH = (HD * 2) / ROW_TONE.length;
+    var r, z0, z1, tone;
+    for (r = 0; r < ROW_TONE.length; r++) {
+      z0 = -HD + r * rowH;
+      z1 = z0 + rowH;
+      tone = PLANK_TONES[ROW_TONE[r] % PLANK_TONES.length];
+      fill3([[-HW, 0, z0], [HW, 0, z0], [HW, 0, z1], [-HW, 0, z1]], tone);
+      // 错缝
+      var xj = -HW + ROW_JOINT[r];
+      line3([xj, 0, z0], [xj, 0, z1], 'rgba(146, 96, 60, .32)', Math.max(0.8, LW * 0.45));
+    }
+    // 板缝
+    for (r = 1; r < ROW_TONE.length; r++) {
+      z0 = -HD + r * rowH;
+      line3([-HW, 0, z0], [HW, 0, z0], 'rgba(146, 96, 60, .40)', Math.max(0.9, LW * 0.5));
+    }
+
+    // 柔光、墙脚浅浅的接触阴影（偏暖色，不发黑）
+    clip3(floorInner, function () {
+      fill3(floorInner, gradAlong([-HW, 0, HD], [HW, 0, -HD], [[0, 'rgba(255,246,224,.22)'], [0.48, 'rgba(255,255,255,0)'], [1, 'rgba(255,246,226,.12)']]));
+      var w = P(-0.9, 0, 1.1);
+      softCircle(w[0], w[1], scale * 2.9, [[0, 'rgba(255,244,210,.24)'], [0.55, 'rgba(255,244,210,.07)'], [1, 'rgba(255,244,210,0)']]);
+      // 墙脚接触阴影
+      fill3([[-HW, 0, -HD], [HW, 0, -HD], [HW, 0, -HD + 0.42], [-HW, 0, -HD + 0.42]],
+        gradAlong([0, 0, -HD], [0, 0, -HD + 0.42], [[0, 'rgba(112,78,54,.13)'], [0.55, 'rgba(112,78,54,.04)'], [1, 'rgba(112,78,54,0)']]));
+      fill3([[-HW, 0, -HD], [-HW, 0, HD], [-HW + 0.42, 0, HD], [-HW + 0.42, 0, -HD]],
+        gradAlong([-HW, 0, 0], [-HW + 0.42, 0, 0], [[0, 'rgba(72,100,92,.11)'], [0.55, 'rgba(72,100,92,.035)'], [1, 'rgba(72,100,92,0)']]));
+    });
+
+    // 地板轮廓
+    stroke3(floorInner, INK, LW);
+    line3([X1, 0, Z1], [X1, -SLAB, Z1], INK, LW);
+  }
+
+  /* ------------------------------------------------------------------ 墙面：奶油色 + 薄荷色 + 白色剖切面 */
+  function drawWalls() {
+    // 右墙内表面（暖奶油色）
+    fill3(backR, gradY(0, -HD, WH, 0, [[0, '#fdf2df'], [0.55, '#fae8cc'], [1, '#f2d9b5']]));
+    clip3(backR, function () {
+      var a = P(0.3, WH * 0.72, -HD);
+      softCircle(a[0], a[1], scale * 2.7, [[0, 'rgba(255,252,242,.46)'], [0.5, 'rgba(255,252,242,.15)'], [1, 'rgba(255,252,242,0)']]);
+      fill3([[-HW, 0, -HD], [HW, 0, -HD], [HW, 0.42, -HD], [-HW, 0.42, -HD]],
+        gradAlong([0, 0.42, -HD], [0, 0, -HD], [[0, 'rgba(120,84,58,0)'], [1, 'rgba(120,84,58,.10)']]));
+      fill3([[-HW, 0, -HD], [-HW + 0.34, 0, -HD], [-HW + 0.34, WH, -HD], [-HW, WH, -HD]],
+        gradAlong([-HW, 0, -HD], [-HW + 0.34, 0, -HD], [[0, 'rgba(108,76,52,.10)'], [0.5, 'rgba(108,76,52,.03)'], [1, 'rgba(108,76,52,0)']]));
+    });
+    stroke3(backR, INK, LW);
+
+    // 左墙内表面（薄荷绿）
+    fill3(backL, gradY(-HW, 0, WH, 0, [[0, '#c5e9e1'], [0.55, '#b2ded4'], [1, '#9ccfc4']]));
+    clip3(backL, function () {
+      var a = P(-HW, WH * 0.70, HD * 0.30);
+      softCircle(a[0], a[1], scale * 2.9, [[0, 'rgba(245,255,250,.36)'], [0.5, 'rgba(245,255,250,.11)'], [1, 'rgba(245,255,250,0)']]);
+      fill3([[-HW, 0, -HD], [-HW, 0, HD], [-HW, 0.42, HD], [-HW, 0.42, -HD]],
+        gradAlong([-HW, 0.42, 0], [-HW, 0, 0], [[0, 'rgba(60,94,88,0)'], [1, 'rgba(60,94,88,.10)']]));
+      fill3([[-HW, 0, -HD], [-HW, 0, -HD + 0.34], [-HW, WH, -HD + 0.34], [-HW, WH, -HD]],
+        gradAlong([-HW, 0, -HD], [-HW, 0, -HD + 0.34], [[0, 'rgba(56,88,84,.10)'], [0.5, 'rgba(56,88,84,.03)'], [1, 'rgba(56,88,84,0)']]));
+    });
+    stroke3(backL, INK, LW);
+    line3([-HW, 0, -HD], [-HW, WH, -HD], INK, LW);
+
+    // 白色踢脚线（12cm，略突出墙面一点，给墙脚收个边）
+    var BB = 0.12, boff = 0.012, blw = Math.max(0.95, LW * 0.78);
+    var bbR = [[-HW, 0, -HD + boff], [HW, 0, -HD + boff], [HW, BB, -HD + boff], [-HW, BB, -HD + boff]];
+    fill3(bbR, gradAlong([-HW, BB, -HD + boff], [HW, 0, -HD + boff], [[0, '#fffaf1'], [0.55, '#fffdf8'], [1, '#f8ead4']]));
+    stroke3(bbR, INK, blw);
+    var bbL = [[-HW + boff, 0, -HD], [-HW + boff, 0, HD], [-HW + boff, BB, HD], [-HW + boff, BB, -HD]];
+    fill3(bbL, gradAlong([-HW + boff, 0, -HD], [-HW + boff, 0, HD], [[0, '#fff9ee'], [0.5, '#fffdf8'], [1, '#f4ede2']]));
+    stroke3(bbL, INK, blw);
+
+    // 白色剖切面：墙体端面、L 形墙顶（只描一次边，转角干净）
+    shape3(rightEnd, gradY(HW, -HD, WH, 0, [[0, '#fff8ec'], [0.6, '#f9ead2'], [1, '#eed8b8']]), LW);
+    shape3(leftEnd, gradY(-HW, HD, WH, 0, [[0, '#fff8ec'], [0.6, '#f8e9d0'], [1, '#ecd6b6']]), LW);
+    fill3(topCap, gradAlong([X0, WH, Z0], [-HW, WH, HD], [[0, '#fffaf0'], [0.5, '#fffdf8'], [1, '#fdf3e1']]));
+    stroke3(topCap, INK, LW);
+  }
+
+  /* ------------------------------------------------------------------ 内墙：读取功能区划分页的存档，在 3D 房间长出隔墙 */
+  function clampNum(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  function loadSavedZones() {
+    try {
+      var raw = localStorage.getItem(WALL_STORE_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.zones)) return [];
+      var out = [];
+      for (var i = 0; i < data.zones.length; i++) {
+        var z = data.zones[i];
+        if (!z) continue;
+        var x = Number(z.x), y = Number(z.y), w = Number(z.w), h = Number(z.h);
+        if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) continue;
+        x = clampNum(x, 0, ZONE_FW); y = clampNum(y, 0, ZONE_FD);
+        w = Math.min(w, ZONE_FW - x); h = Math.min(h, ZONE_FD - y);
+        if (w < 100 || h < 100) continue;
+        out.push({ x: x, y: y, w: w, h: h });
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+
+  function addBand(map, c, a, b) {
+    var k = Math.round(c * 1000);
+    if (!map[k]) map[k] = { c: c, list: [] };
+    map[k].list.push([Math.min(a, b), Math.max(a, b)]);
+  }
+  function mergeIntervals(list) {
+    list.sort(function (a, b) { return a[0] - b[0]; });
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var iv = list[i];
+      if (!out.length || iv[0] > out[out.length - 1][1] + INT_WALL_T + 1e-6) out.push([iv[0], iv[1]]);
+      else if (iv[1] > out[out.length - 1][1]) out[out.length - 1][1] = iv[1];
+    }
+    return out;
+  }
+
+  // 与平面图同一套规则：每个功能区四边生成 120mm 内墙，靠外墙的一侧不重复生成；
+  // 共用的墙合并成一段，转角 / T 字接头自然相连
+  function buildInteriorWalls(zones) {
+    var hor = {}, ver = {}, i;
+    for (i = 0; i < zones.length; i++) {
+      var z = zones[i];
+      var x0 = -HW + z.x / 1000, z0 = -HD + z.y / 1000;
+      var x1 = x0 + z.w / 1000, z1 = z0 + z.h / 1000;
+      if (z.y > 0) addBand(hor, z0, x0, x1);
+      if (z.y + z.h < ZONE_FD) addBand(hor, z1, x0, x1);
+      if (z.x > 0) addBand(ver, x0, z0, z1);
+      if (z.x + z.w < ZONE_FW) addBand(ver, x1, z0, z1);
+    }
+    var boxes = [], half = INT_WALL_T / 2, k, arr, merged, j;
+    for (k in hor) {
+      if (!hor.hasOwnProperty(k)) continue;
+      arr = hor[k]; merged = mergeIntervals(arr.list);
+      for (j = 0; j < merged.length; j++) {
+        boxes.push({
+          x0: clampNum(merged[j][0] - half, -HW, HW), x1: clampNum(merged[j][1] + half, -HW, HW),
+          z0: arr.c - half, z1: arr.c + half
+        });
+      }
+    }
+    for (k in ver) {
+      if (!ver.hasOwnProperty(k)) continue;
+      arr = ver[k]; merged = mergeIntervals(arr.list);
+      for (j = 0; j < merged.length; j++) {
+        boxes.push({
+          x0: arr.c - half, x1: arr.c + half,
+          z0: clampNum(merged[j][0] - half, -HD, HD), z1: clampNum(merged[j][1] + half, -HD, HD)
+        });
+      }
+    }
+    return boxes;
+  }
+
+  /* ================================================================== 3D 面片：内墙 + 家具统一深度排序绘制 */
+  function shadeHex(hex, f) {
+    var h = hex.replace('#', '');
+    var r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
+    r = Math.min(255, Math.max(0, Math.round(r * f)));
+    g = Math.min(255, Math.max(0, Math.round(g * f)));
+    b = Math.min(255, Math.max(0, Math.round(b * f)));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  var CAM_X = SY * CP, CAM_Y = SP, CAM_Z = CY * CP;
+  function pushFace(faces, pts, fill, lw) {
+    var cx = 0, cy = 0, cz = 0;
+    for (var i = 0; i < pts.length; i++) { cx += pts[i][0]; cy += pts[i][1]; cz += pts[i][2]; }
+    cx /= pts.length; cy /= pts.length; cz /= pts.length;
+    faces.push({ pts: pts, fill: fill, lw: lw, d: cx * CAM_X + cy * CAM_Y + cz * CAM_Z });
+  }
+  function drawPolyFace(pts, fill, lw, alpha) {
+    if (alpha != null) ctx.globalAlpha = alpha;
+    path3(pts);
+    if (typeof fill === 'string') {
+      ctx.fillStyle = fill;
+    } else {
+      // 纵向渐变：pts[0..1] 是底边，pts[2..3] 是顶边
+      var a = P(pts[0][0], pts[0][1], pts[0][2]), b = P(pts[1][0], pts[1][1], pts[1][2]);
+      var c2 = P(pts[2][0], pts[2][1], pts[2][2]), d2 = P(pts[3][0], pts[3][1], pts[3][2]);
+      var g = ctx.createLinearGradient((c2[0] + d2[0]) / 2, (c2[1] + d2[1]) / 2, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      g.addColorStop(0, fill.top);
+      g.addColorStop(1, fill.bot);
+      ctx.fillStyle = g;
+    }
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 2.6;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+    if (alpha != null) ctx.globalAlpha = 1;
+  }
+  function baseDepth(x, z) { return x * CAM_X + z * CAM_Z; }
+
+  // 相机在 +x / +y / +z 方向：一个方块只画朝向相机的三个面（顶面、+x 侧面、+z 侧面）
+  function drawFurniBoxObj(b, lw, alpha) {
+    var top = shadeHex(b.color, 1.12), zTop = shadeHex(b.color, 1.06), zBot = shadeHex(b.color, 0.85), xTop = shadeHex(b.color, 1.01), xBot = shadeHex(b.color, 0.77);
+    drawPolyFace([[b.x1, b.y0, b.z0], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x1, b.y1, b.z0]], { top: xTop, bot: xBot }, lw, alpha);
+    drawPolyFace([[b.x0, b.y0, b.z1], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]], { top: zTop, bot: zBot }, lw, alpha);
+    drawPolyFace([[b.x0, b.y1, b.z0], [b.x1, b.y1, b.z0], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]], { top: shadeHex(b.color, 1.17), bot: top }, lw, alpha);
+  }
+
+  /* ---------------- 圆柱 / 球体渲染（房间主画面 + 家具缩略图共用） ---------------- */
+  function projEllipseFn(projFn, cx, y, cz, rx, ry, rz) {
+    var C = projFn(cx, y, cz);
+    var px = projFn(cx + rx, y, cz), py = projFn(cx, y + ry, cz), pz = projFn(cx, y, cz + rz);
+    var vx = [px[0] - C[0], px[1] - C[1]], vy = [py[0] - C[0], py[1] - C[1]], vz = [pz[0] - C[0], pz[1] - C[1]];
+    var a = vx[0] * vx[0] + vy[0] * vy[0] + vz[0] * vz[0];
+    var b = vx[0] * vx[1] + vy[0] * vy[1] + vz[0] * vz[1];
+    var c = vx[1] * vx[1] + vy[1] * vy[1] + vz[1] * vz[1];
+    var tr = a + c, diff = a - c, disc = Math.sqrt(diff * diff + 4 * b * b);
+    return {
+      x: C[0], y: C[1],
+      r1: Math.sqrt(Math.max(0.0001, (tr + disc) / 2)),
+      r2: Math.sqrt(Math.max(0.0001, (tr - disc) / 2)),
+      ang: 0.5 * Math.atan2(2 * b, diff)
+    };
+  }
+  function ellipsePt2(e, t) {
+    var co = Math.cos(e.ang), si = Math.sin(e.ang);
+    var lx = e.r1 * Math.cos(t), ly = e.r2 * Math.sin(t);
+    return [e.x + lx * co - ly * si, e.y + lx * si + ly * co];
+  }
+  function hull2(pts) {
+    pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    function cross(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    var lo = [], up = [];
+    for (var i = 0; i < pts.length; i++) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], pts[i]) <= 0) lo.pop(); lo.push(pts[i]); }
+    for (var j = pts.length - 1; j >= 0; j--) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], pts[j]) <= 0) up.pop(); up.push(pts[j]); }
+    lo.pop(); up.pop();
+    return lo.concat(up);
+  }
+  function pathEllipseOn(c, e) {
+    c.beginPath();
+    c.ellipse(e.x, e.y, Math.max(0.01, e.r1), Math.max(0.01, e.r2), e.ang, 0, TAU);
+  }
+  function drawCylinderObj(c, projFn, b, lw, alpha) {
+    var cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    var rx = (b.x1 - b.x0) / 2, rz = (b.z1 - b.z0) / 2;
+    var tr = b.shape === 3 ? (b.topRatio != null ? b.topRatio : 0) : (b.topRatio != null ? b.topRatio : 1);
+    tr = Math.max(0, Math.min(1, tr));
+    var top = tr >= 0.02 ? projEllipseFn(projFn, cx, b.y1, cz, rx * tr, 0, rz * tr) : null;
+    var bot = projEllipseFn(projFn, cx, b.y0, cz, rx, 0, rz);
+    var pts = [];
+    for (var k = 0; k < 28; k++) { var t = k / 28 * TAU; pts.push(ellipsePt2(bot, t)); }
+    if (top) { for (var k2 = 0; k2 < 28; k2++) { var t2 = k2 / 28 * TAU; pts.push(ellipsePt2(top, t2)); } }
+    else pts.push(projFn(cx, b.y1, cz));
+    var hull = hull2(pts);
+    var mnY = Infinity, mxY = -Infinity;
+    for (var hp = 0; hp < hull.length; hp++) { if (hull[hp][1] < mnY) mnY = hull[hp][1]; if (hull[hp][1] > mxY) mxY = hull[hp][1]; }
+    c.save();
+    if (alpha != null) c.globalAlpha = alpha;
+    c.beginPath();
+    c.moveTo(hull[0][0], hull[0][1]);
+    for (var h = 1; h < hull.length; h++) c.lineTo(hull[h][0], hull[h][1]);
+    c.closePath();
+    var gs = c.createLinearGradient(0, mnY, 0, Math.max(mnY + 1, mxY));
+    gs.addColorStop(0, shadeHex(b.color, 1.04)); gs.addColorStop(0.55, b.color); gs.addColorStop(1, shadeHex(b.color, 0.73));
+    c.fillStyle = gs; c.fill();
+    c.strokeStyle = INK; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
+    if (top) {
+      pathEllipseOn(c, top);
+      var gt = c.createLinearGradient(top.x - top.r1, top.y, top.x + top.r1, top.y);
+      gt.addColorStop(0, shadeHex(b.color, 1.18)); gt.addColorStop(1, shadeHex(b.color, 1.04));
+      c.fillStyle = gt; c.fill();
+      c.strokeStyle = INK; c.lineWidth = lw; c.stroke();
+    }
+    c.restore();
+  }
+  function drawSphereObj(c, projFn, b, lw, alpha) {
+    var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, cz = (b.z0 + b.z1) / 2;
+    var rx = (b.x1 - b.x0) / 2, ry = (b.y1 - b.y0) / 2, rz = (b.z1 - b.z0) / 2;
+    var e = projEllipseFn(projFn, cx, cy, cz, rx, ry, rz);
+    c.save();
+    if (alpha != null) c.globalAlpha = alpha;
+    pathEllipseOn(c, e);
+    var gr = c.createRadialGradient(e.x - e.r1 * 0.34, e.y - e.r2 * 0.36, Math.max(1, e.r1 * 0.08), e.x, e.y, Math.max(e.r1, e.r2) * 1.12);
+    gr.addColorStop(0, shadeHex(b.color, 1.22)); gr.addColorStop(0.48, shadeHex(b.color, 1.02)); gr.addColorStop(1, shadeHex(b.color, 0.74));
+    c.fillStyle = gr; c.fill();
+    c.strokeStyle = INK; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
+    c.save();
+    pathEllipseOn(c, e); c.clip();
+    pathEllipseOn(c, { x: e.x + e.r1 * 0.3, y: e.y + e.r2 * 0.35, r1: Math.max(1, e.r1 * 0.75), r2: Math.max(1, e.r2 * 0.6), ang: e.ang });
+    c.fillStyle = 'rgba(70,45,30,.10)'; c.fill();
+    pathEllipseOn(c, { x: e.x - e.r1 * 0.28, y: e.y - e.r2 * 0.3, r1: Math.max(1, e.r1 * 0.3), r2: Math.max(1, e.r2 * 0.2), ang: e.ang });
+    c.fillStyle = 'rgba(255,255,255,.38)'; c.fill();
+    c.restore();
+    pathEllipseOn(c, e); c.strokeStyle = INK; c.lineWidth = lw; c.stroke();
+    c.restore();
+  }
+  function drawProjPolyShape(c, projFn, pts3, cTop, cBot, lw, alpha, close, noStroke) {
+    var p2 = [];
+    for (var i = 0; i < pts3.length; i++) p2.push(projFn(pts3[i][0], pts3[i][1], pts3[i][2]));
+    var mnY = Infinity, mxY = -Infinity;
+    for (var j = 0; j < p2.length; j++) { if (p2[j][1] < mnY) mnY = p2[j][1]; if (p2[j][1] > mxY) mxY = p2[j][1]; }
+    c.beginPath();
+    c.moveTo(p2[0][0], p2[0][1]);
+    for (var k = 1; k < p2.length; k++) c.lineTo(p2[k][0], p2[k][1]);
+    if (close !== false) c.closePath();
+    var g = c.createLinearGradient(0, mnY, 0, Math.max(mnY + 1, mxY));
+    g.addColorStop(0, cTop); g.addColorStop(1, cBot);
+    c.fillStyle = g; c.fill();
+    if (!noStroke) { c.strokeStyle = INK; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke(); }
+  }
+  function drawFanObj(c, projFn, b, lw, alpha) {
+    var cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    var rx = (b.x1 - b.x0) / 2, rz = (b.z1 - b.z0) / 2;
+    var A = Math.max(10, Math.min(340, b.fanAngle != null ? b.fanAngle : 180)) * Math.PI / 180;
+    var inner = Math.max(0, Math.min(0.9, b.fanInner != null ? b.fanInner : 0));
+    var orient = b.fanOrient || 0;
+    var phi0 = -A / 2, phi1 = A / 2;
+    var segs = Math.max(6, Math.ceil(A / (Math.PI / 18)));
+    function fpt(phi, ratio) {
+      var dx = rx * ratio * Math.sin(phi), dz = rz * ratio * Math.cos(phi);
+      var r = rotXZ(dx, dz, orient);
+      return [cx + r[0], cz + r[1]];
+    }
+    var outline = [];
+    if (inner > 0.01) {
+      for (var i = 0; i <= segs; i++) outline.push(fpt(phi0 + (phi1 - phi0) * i / segs, 1));
+      for (var j = segs; j >= 0; j--) outline.push(fpt(phi0 + (phi1 - phi0) * j / segs, inner));
+    } else {
+      outline.push([cx, cz]);
+      for (var k = 0; k <= segs; k++) outline.push(fpt(phi0 + (phi1 - phi0) * k / segs, 1));
+    }
+    var area2 = 0;
+    for (var ai = 0; ai < outline.length; ai++) {
+      var pa = outline[ai], pb = outline[(ai + 1) % outline.length];
+      area2 += pa[0] * pb[1] - pb[0] * pa[1];
+    }
+    var ccw = area2 > 0, walls = [];
+    for (var wi = 0; wi < outline.length; wi++) {
+      var p0 = outline[wi], p1 = outline[(wi + 1) % outline.length];
+      var ex = p1[0] - p0[0], ez = p1[1] - p0[1], elen = Math.sqrt(ex * ex + ez * ez);
+      if (elen < 1e-5) continue;
+      var nx = ccw ? ez / elen : -ez / elen, nz = ccw ? -ex / elen : ex / elen;
+      if (nx * CAM_X + nz * CAM_Z <= 0.015) continue;
+      walls.push({ p0: p0, p1: p1, nx: nx, nz: nz, depth: ((p0[0] + p1[0]) / 2) * CAM_X + ((p0[1] + p1[1]) / 2) * CAM_Z });
+    }
+    walls.sort(function (a, b2) { return a.depth - b2.depth; });
+    c.save();
+    if (alpha != null) c.globalAlpha = alpha;
+    for (var w = 0; w < walls.length; w++) {
+      var wl = walls[w], f = 0.8 + 0.12 * Math.abs(wl.nz);
+      drawProjPolyShape(c, projFn, [[wl.p0[0], b.y0, wl.p0[1]], [wl.p1[0], b.y0, wl.p1[1]], [wl.p1[0], b.y1, wl.p1[1]], [wl.p0[0], b.y1, wl.p0[1]]], shadeHex(b.color, f + 0.04), shadeHex(b.color, f - 0.08), lw, null, true, true);
+      var b0 = projFn(wl.p0[0], b.y0, wl.p0[1]), b1 = projFn(wl.p1[0], b.y0, wl.p1[1]);
+      c.beginPath(); c.moveTo(b0[0], b0[1]); c.lineTo(b1[0], b1[1]);
+      c.strokeStyle = INK; c.lineWidth = lw; c.lineCap = 'round'; c.stroke();
+    }
+    var topPts = [];
+    for (var ti = 0; ti < outline.length; ti++) topPts.push([outline[ti][0], b.y1, outline[ti][1]]);
+    drawProjPolyShape(c, projFn, topPts, shadeHex(b.color, 1.15), shadeHex(b.color, 1.02), lw, null, true);
+    c.restore();
+  }
+  function drawFurniShapeObj(b, lw, alpha) {
+    if (b.shape === 1 || b.shape === 3) drawCylinderObj(ctx, P, b, lw, alpha);
+    else if (b.shape === 2) drawSphereObj(ctx, P, b, lw, alpha);
+    else if (b.shape === 4) drawFanObj(ctx, P, b, lw, alpha);
+    else drawFurniBoxObj(b, lw, alpha);
+  }
+
+  // 一个家具作为一个整体绘制：内部方块按高度自下而上、同高度按离相机由远到近排序，
+  // 这样相邻家具靠近时不会因为逐面排序产生「穿膜」错位
+  function drawFurnitureObject(item, lw, alpha) {
+    var boxes = furniWorldBoxes(item);
+    var layered = boxes.length > 0;
+    for (var li = 0; li < boxes.length; li++) if (!isFinite(boxes[li].layer)) { layered = false; break; }
+    if (layered) {
+      // 修复台里手动调过的层级优先：层级越大画得越靠上
+      boxes.sort(function (a, b) {
+        if (a.layer !== b.layer) return a.layer - b.layer;
+        return a.idx - b.idx;
+      });
+    } else {
+      boxes.sort(function (a, b) {
+        if (Math.abs(a.y0 - b.y0) > 0.001) return a.y0 - b.y0;
+        var da = baseDepth((a.x0 + a.x1) / 2, (a.z0 + a.z1) / 2);
+        var db = baseDepth((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
+        if (Math.abs(da - db) > 1e-6) return da - db;
+        return (a.x0 + a.x1 + a.z0 + a.z1) - (b.x0 + b.x1 + b.z0 + b.z1);
+      });
+    }
+    for (var i = 0; i < boxes.length; i++) drawFurniShapeObj(boxes[i], lw, alpha);
+  }
+
+  function drawWallObject(b, y, lw) {
+    drawPolyFace([[b.x1, 0, b.z0], [b.x1, 0, b.z1], [b.x1, y, b.z1], [b.x1, y, b.z0]], INT_X, lw);
+    drawPolyFace([[b.x0, 0, b.z1], [b.x1, 0, b.z1], [b.x1, y, b.z1], [b.x0, y, b.z1]], INT_Z, lw);
+    drawPolyFace([[b.x0, y, b.z0], [b.x1, y, b.z0], [b.x1, y, b.z1], [b.x0, y, b.z1]], INT_TOP, lw);
+    // 全高内墙加白色踢脚线（剖切 10cm 模式不加）
+    if (y > 0.4) {
+      var bb = 0.12, out = 0.008, bblw = Math.max(0.85, lw * 0.72);
+      drawPolyFace([[b.x1 + out, 0, b.z0], [b.x1 + out, 0, b.z1], [b.x1 + out, bb, b.z1], [b.x1 + out, bb, b.z0]], '#fffaf2', bblw);
+      drawPolyFace([[b.x0, 0, b.z1 + out], [b.x1 + out, 0, b.z1 + out], [b.x1 + out, bb, b.z1 + out], [b.x0, bb, b.z1 + out]], '#fffaf2', bblw);
+    }
+  }
+
+  function drawFloorGrid() {
+    if (!gridMode || !furnitureMode) return;
+    ctx.save();
+    ctx.lineCap = 'butt';
+    var nx = Math.round(HW * 2 / GRID_SIZE), nz = Math.round(HD * 2 / GRID_SIZE);
+    for (var i = 0; i <= nx; i++) {
+      var x = -HW + i * GRID_SIZE;
+      var major = i % 2 === 0;
+      line3([x, 0, -HD], [x, 0, HD], major ? 'rgba(86,63,45,.22)' : 'rgba(86,63,45,.13)', major ? 1.25 : 0.95);
+    }
+    for (var j = 0; j <= nz; j++) {
+      var z = -HD + j * GRID_SIZE;
+      var major2 = j % 2 === 0;
+      line3([-HW, 0, z], [HW, 0, z], major2 ? 'rgba(86,63,45,.22)' : 'rgba(86,63,45,.13)', major2 ? 1.25 : 0.95);
+    }
+    ctx.restore();
+  }
+
+  // 地毯单独一层：永远铺在地板上、所有落地家具（包括桌子、沙发）都在它上面
+  function drawRugLayer() {
+    var lw = Math.max(0.95, LW * 0.78);
+    var rugs = [];
+    for (var i = 0; i < furniture.length; i++) if (furniture[i].type === 'rug') rugs.push(furniture[i]);
+    rugs.sort(function (a, b) { return baseDepth(a.x, a.z) - baseDepth(b.x, b.z); });
+    for (var r = 0; r < rugs.length; r++) drawFurnitureObject(rugs[r], lw, null);
+    if (ghost && ghost.valid && ghost.type === 'rug') {
+      drawFurnitureObject({ type: 'rug', x: ghost.x, z: ghost.z, rot: ghost.rot }, lw, 0.55);
+    }
+  }
+
+  function drawSceneFaces() {
+    var lw = Math.max(0.95, LW * 0.78);
+    var objs = [];
+    // 内墙：每段墙作为一个整体参与前后排序
+    if (interiorBoxes.length && wallMode !== 'down') {
+      var wy = WALL_HEIGHTS[wallMode];
+      if (wy > 0) {
+        var wlw = Math.max(1.0, LW * (wallMode === 'cut' ? 0.72 : 0.9));
+        for (var w = 0; w < interiorBoxes.length; w++) {
+          var wb = interiorBoxes[w];
+          objs.push({ kind: 'wall', b: wb, y: wy, lw: wlw, d: baseDepth((wb.x0 + wb.x1) / 2, (wb.z0 + wb.z1) / 2) });
+        }
+      }
+    }
+    // 落地家具（地毯已在地板层画过）
+    for (var i = 0; i < furniture.length; i++) {
+      var it = furniture[i];
+      if (it.type === 'rug') continue;
+      objs.push({ kind: 'furni', item: it, lw: lw, d: baseDepth(it.x, it.z) });
+    }
+    objs.sort(function (a, b) { return a.d - b.d; });
+    for (var o = 0; o < objs.length; o++) {
+      var obj = objs[o];
+      if (obj.kind === 'wall') drawWallObject(obj.b, obj.y, obj.lw);
+      else drawFurnitureObject(obj.item, obj.lw, null);
+    }
+    // 放置预览：半透明画在最上面，靠近墙边也看得见
+    if (ghost && ghost.valid && ghost.type !== 'rug') {
+      drawFurnitureObject({ type: ghost.type, x: ghost.x, z: ghost.z, rot: ghost.rot }, lw, 0.55);
+    }
+    // 落地灯：暖黄色柔光（只叠一点点，不遮住描边）
+    for (var m = 0; m < furniture.length; m++) {
+      var lit = furniture[m];
+      if (lit.type !== 'lamp') continue;
+      var c = P(lit.x, 1.34, lit.z);
+      softCircle(c[0], c[1], scale * 0.78, [[0, 'rgba(255,236,170,.34)'], [0.45, 'rgba(255,236,170,.14)'], [1, 'rgba(255,236,170,0)']]);
+      softCircle(c[0], c[1], scale * 0.24, [[0, 'rgba(255,249,214,.45)'], [1, 'rgba(255,249,214,0)']]);
+    }
+  }
+
+  /* ================================================================== 家具：放置 / 拖动 / 旋转 / 删除 */
+  function findFurni(id) {
+    for (var i = 0; i < furniture.length; i++) if (furniture[i].id === id) return furniture[i];
+    return null;
+  }
+  function furnitureSelected() { return selectedFurniId ? findFurni(selectedFurniId) : null; }
+  function makeFurniId() {
+    var id;
+    do { id = 'f' + (furniSeq++); } while (findFurni(id));
+    return id;
+  }
+  function rotXZ(x, z, rot) {
+    for (var t = 0; t < rot; t++) { var nx = z, nz = -x; x = nx; z = nz; }
+    return [x, z];
+  }
+  // 家具碰撞与网格对齐用「真实几何外沿」计算（包含门把手、柜顶、装饰等所有伸出部件），
+  // 这样两件家具靠近摆放时不会互相穿进对方的模型里
+  var FURNI_HALF_CACHE = {};
+  function furniViewBoxes(def, rot) {
+    if (!def) return [];
+    var r = ((Math.round(Number(rot) || 0) % 4) + 4) % 4;
+    if (def.views && Array.isArray(def.views[r]) && def.views[r].length) return def.views[r];
+    return def.boxes || [];
+  }
+  function furnitureHalf(item) {
+    var def = FURNI_TYPES[item.type];
+    var rot = ((Math.round(Number(item.rot) || 0) % 4) + 4) % 4;
+    var key = item.type + ':' + rot;
+    var base = FURNI_HALF_CACHE[key];
+    if (!base || base.ref !== def) {
+      var src = furniViewBoxes(def, rot);
+      var hx = 0, hz = 0;
+      for (var i = 0; i < src.length; i++) {
+        var b = src[i];
+        var cs = [[b[0], b[4]], [b[1], b[4]], [b[1], b[5]], [b[0], b[5]]];
+        for (var c = 0; c < 4; c++) {
+          var q = rotXZ(Number(cs[c][0]), Number(cs[c][1]), rot);
+          hx = Math.max(hx, Math.abs(q[0]));
+          hz = Math.max(hz, Math.abs(q[1]));
+        }
+      }
+      base = FURNI_HALF_CACHE[key] = { ref: def, hx: Math.round(hx * 1000) / 1000, hz: Math.round(hz * 1000) / 1000 };
+    }
+    return { hx: base.hx, hz: base.hz };
+  }
+  function furniWorldBoxes(item) {
+    var def = FURNI_TYPES[item.type];
+    if (!def) return [];
+    var rot = ((Math.round(Number(item.rot) || 0) % 4) + 4) % 4;
+    var src = furniViewBoxes(def, rot);
+    var out = [];
+    for (var i = 0; i < src.length; i++) {
+      var b = src[i];
+      var xs = [], zs = [];
+      var corners = [[b[0], b[4]], [b[1], b[4]], [b[1], b[5]], [b[0], b[5]]];
+      for (var c = 0; c < 4; c++) {
+        var q = rotXZ(corners[c][0], corners[c][1], rot);
+        xs.push(q[0] + item.x); zs.push(q[1] + item.z);
+      }
+      var sv = (b.length >= 9 && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
+      var sh = (sv >= 1 && sv <= 4) ? sv : 0;
+      var topRatio = 1, fanAngle = 180, fanInner = 0, fanOrient = 0;
+      if (sh === 1 || sh === 3) {
+        topRatio = (b.length >= 10 && isFinite(Number(b[9]))) ? Number(b[9]) : (sh === 3 ? 0 : 1);
+        topRatio = Math.max(sh === 3 ? 0 : 0.02, Math.min(1, topRatio));
+      } else if (sh === 4) {
+        fanAngle = (b.length >= 10 && isFinite(Number(b[9]))) ? Math.max(10, Math.min(340, Number(b[9]))) : 180;
+        fanInner = (b.length >= 11 && isFinite(Number(b[10]))) ? Math.max(0, Math.min(0.9, Number(b[10]))) : 0;
+        var fo = (b.length >= 12 && isFinite(Number(b[11]))) ? Math.round(Number(b[11])) : 0;
+        fanOrient = (((fo + rot) % 4) + 4) % 4;
+      }
+      out.push({
+        x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: b[2], y1: b[3],
+        z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), color: b[6],
+        layer: (b.length >= 8 && !isNaN(Number(b[7]))) ? Number(b[7]) : NaN,
+        shape: sh, topRatio: topRatio, fanAngle: fanAngle, fanInner: fanInner, fanOrient: fanOrient,
+        idx: i
+      });
+    }
+    return out;
+  }
+  function snapTenth(v) {
+    var r = Math.round(Math.abs(v) * 10 + 1e-5) / 10;
+    return v < 0 ? -r : r;
+  }
+  function clampFurni(item, freePlace) {
+    var h = furnitureHalf(item);
+    if (gridMode && !freePlace) {
+      // 网格模式：家具占地的左前边缘对齐 0.5m 网格线，并且完整落在房间网格里
+      var w = h.hx * 2, d = h.hz * 2;
+      var maxLeft = Math.floor((HW * 2 - w) / GRID_SIZE + 1e-6) * GRID_SIZE - HW;
+      var maxTop = Math.floor((HD * 2 - d) / GRID_SIZE + 1e-6) * GRID_SIZE - HD;
+      var left = Math.round((item.x - h.hx) / GRID_SIZE) * GRID_SIZE;
+      left = Math.min(maxLeft, Math.max(-HW, left));
+      var top = Math.round((item.z - h.hz) / GRID_SIZE) * GRID_SIZE;
+      top = Math.min(maxTop, Math.max(-HD, top));
+      item.x = Math.round((left + h.hx) * 1e4) / 1e4;
+      item.z = Math.round((top + h.hz) * 1e4) / 1e4;
+      return;
+    }
+    var x = snapTenth(item.x), z = snapTenth(item.z);
+    var maxX = Math.max(0, HW - h.hx), maxZ = Math.max(0, HD - h.hz);
+    item.x = Math.min(maxX, Math.max(-maxX, x));
+    item.z = Math.min(maxZ, Math.max(-maxZ, z));
+  }
+  // 家具不能压到内墙上（不同房间之间只有隔墙，不挡地毯等家具互相重叠）
+  function furniHitsWall(item) {
+    if (!interiorBoxes.length) return false;
+    var h = furnitureHalf(item);
+    var x0 = item.x - h.hx, x1 = item.x + h.hx, z0 = item.z - h.hz, z1 = item.z + h.hz;
+    for (var i = 0; i < interiorBoxes.length; i++) {
+      var b = interiorBoxes[i];
+      if (x0 < b.x1 - 0.004 && x1 > b.x0 + 0.004 && z0 < b.z1 - 0.004 && z1 > b.z0 + 0.004) return true;
+    }
+    return false;
+  }
+  // 地毯可以铺在其他家具下面；其余家具之间不允许互相重叠，避免穿模
+  function solidFurni(item) { return item.type !== 'rug'; }
+  function furniCollides(item, ignoreId) {
+    if (furniHitsWall(item)) return 'wall';
+    if (!solidFurni(item)) return null;
+    var h = furnitureHalf(item);
+    var x0 = item.x - h.hx, x1 = item.x + h.hx, z0 = item.z - h.hz, z1 = item.z + h.hz;
+    for (var i = 0; i < furniture.length; i++) {
+      var o = furniture[i];
+      if (o.id === ignoreId || !solidFurni(o)) continue;
+      var oh = furnitureHalf(o);
+      var ox0 = o.x - oh.hx, ox1 = o.x + oh.hx, oz0 = o.z - oh.hz, oz1 = o.z + oh.hz;
+      if (x0 < ox1 - 0.003 && x1 > ox0 + 0.003 && z0 < oz1 - 0.003 && z1 > oz0 + 0.003) return 'furniture';
+    }
+    return null;
+  }
+
+  function loadFurniture() {
+    try {
+      var raw = localStorage.getItem(FURNI_STORE_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      var arr = data && Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i];
+        if (!it || !FURNI_TYPES[it.type]) continue;
+        var x = Number(it.x), z = Number(it.z);
+        if (!isFinite(x) || !isFinite(z)) continue;
+        var rot = ((Math.round(Number(it.rot) || 0) % 4) + 4) % 4;
+        var ni = { id: String(it.id || ('f' + (i + 1))), type: it.type, x: x, z: z, rot: rot };
+        // 读取存档时只做房间边界限制，保留原来的精确坐标（网格对齐的 .425 之类不能被改掉）
+        var nh = furnitureHalf(ni);
+        var maxX = Math.max(0, HW - nh.hx), maxZ = Math.max(0, HD - nh.hz);
+        ni.x = Math.round(Math.min(maxX, Math.max(-maxX, x)) * 1e4) / 1e4;
+        ni.z = Math.round(Math.min(maxZ, Math.max(-maxZ, z)) * 1e4) / 1e4;
+        out.push(ni);
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+  function saveFurniture() {
+    try {
+      localStorage.setItem(FURNI_STORE_KEY, JSON.stringify({
+        items: furniture.map(function (it) { return { id: it.id, type: it.type, x: it.x, z: it.z, rot: it.rot }; })
+      }));
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function pointInPoly(px, py, pts) {
+    var inside = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function floorPoly() { return [P(-HW, 0, -HD), P(HW, 0, -HD), P(HW, 0, HD), P(-HW, 0, HD)]; }
+  function pointerLocal(ev) {
+    var r = canvas.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  }
+  // 屏幕坐标反算到 y=0 地板上的世界坐标（米）
+  function localToFloor(sx, sy) {
+    var A = (sx - ox) / scale, B = (sy - oy) / scale;
+    var D = B / SP;
+    return { x: A * CY + D * SY, z: -A * SY + D * CY };
+  }
+  // 点选家具：按真实投影面片做命中（从近到远找第一个包含点击位置的家具面），避免大件家具的包围盒挡住后面的家具
+  function hitFurniture(sx, sy) {
+    var faces = [];
+    for (var i = 0; i < furniture.length; i++) {
+      var boxes = furniWorldBoxes(furniture[i]);
+      for (var j = 0; j < boxes.length; j++) {
+        var b = boxes[j];
+        var quads = [
+          [[b.x0, b.y1, b.z0], [b.x1, b.y1, b.z0], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]],
+          [[b.x1, b.y0, b.z0], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x1, b.y1, b.z0]],
+          [[b.x0, b.y0, b.z1], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]]
+        ];
+        for (var q = 0; q < quads.length; q++) {
+          var pts = quads[q], cx = 0, cy = 0, cz = 0, poly = [];
+          for (var k = 0; k < 4; k++) {
+            cx += pts[k][0]; cy += pts[k][1]; cz += pts[k][2];
+            poly.push(P(pts[k][0], pts[k][1], pts[k][2]));
+          }
+          faces.push({ id: furniture[i].id, poly: poly, d: (cx / 4) * CAM_X + (cy / 4) * CAM_Y + (cz / 4) * CAM_Z });
+        }
+      }
+    }
+    faces.sort(function (a, b) { return b.d - a.d; });
+    for (var f = 0; f < faces.length; f++) {
+      if (pointInPoly(sx, sy, faces[f].poly)) return findFurni(faces[f].id);
+    }
+    return null;
+  }
+  function footprintCorners(item) {
+    var h = furnitureHalf(item);
+    return [
+      P(item.x - h.hx, 0.005, item.z - h.hz), P(item.x + h.hx, 0.005, item.z - h.hz),
+      P(item.x + h.hx, 0.005, item.z + h.hz), P(item.x - h.hx, 0.005, item.z + h.hz)
+    ];
+  }
+  function pathFloorPoly(pts) {
+    ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) { if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]); else ctx.lineTo(pts[i][0], pts[i][1]); }
+    ctx.closePath();
+  }
+  function drawFurniFloorLayer() {
+    // 家具落在地板上的柔和阴影（地毯本身贴地，不画落影）
+    for (var i = 0; i < furniture.length; i++) {
+      var it = furniture[i];
+      if (it.type === 'rug') continue;
+      var h = furnitureHalf(it), c = P(it.x, 0.005, it.z);
+      var r = Math.max(h.hx, h.hz) * scale * 1.02;
+      ctx.save();
+      ctx.translate(c[0], c[1]);
+      ctx.scale(1, 0.42);
+      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, 'rgba(74,54,38,.20)');
+      g.addColorStop(0.55, 'rgba(74,54,38,.09)');
+      g.addColorStop(1, 'rgba(74,54,38,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    // 选中家具的地面虚线框
+    var sel = furnitureSelected();
+    if (sel) {
+      var pts = footprintCorners(sel);
+      pathFloorPoly(pts);
+      ctx.fillStyle = 'rgba(196,99,60,.12)';
+      ctx.fill();
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c4633c';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  function placeFurniture(type, x, z, rot) {
+    if (!FURNI_TYPES[type]) return false;
+    var item = { id: makeFurniId(), type: type, x: x, z: z, rot: ((Number(rot) || 0) % 4 + 4) % 4 };
+    clampFurni(item);
+    var why = furniCollides(item, null);
+    if (why) {
+      toastHint(why === 'wall' ? '这里会压到墙，换个位置放' : '这里会和别的家具重叠，换个位置放');
+      return false;
+    }
+    furniture.push(item);
+    selectedFurniId = item.id;
+    placingType = null;
+    placingRot = 0;
+    ghost = null;
+    saveFurniture();
+    draw();
+    updateFurniUI();
+    return true;
+  }
+
+  /* ------------------------------------------------------------------ 家具分类、3D 缩略图与面板 */
+  function buildCats() {
+    if (!furniCats) return;
+    var html = '';
+    for (var i = 0; i < FURNI_CATS.length; i++) {
+      var c = FURNI_CATS[i];
+      html += '<button class="cat-btn' + (c.id === furniCat ? ' active' : '') + '" type="button" data-cat="' + c.id + '">' + c.name + '</button>';
+    }
+    html += '<button class="cat-btn grid-btn' + (gridMode ? ' active' : '') + '" type="button" data-grid="1" aria-pressed="' + (gridMode ? 'true' : 'false') + '">网格</button>';
+    furniCats.innerHTML = html;
+  }
+  function toggleGridMode() {
+    gridMode = !gridMode;
+    try { localStorage.setItem(GRID_STORE_KEY, gridMode ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    ghost = null;
+    if (gridMode) {
+      // 已选中的家具吸附进网格；吸不进去就保持原位
+      var sel = furnitureSelected();
+      if (sel) {
+        var oldX = sel.x, oldZ = sel.z;
+        clampFurni(sel);
+        if (furniCollides(sel, sel.id)) { sel.x = oldX; sel.z = oldZ; }
+        else saveFurniture();
+      }
+    }
+    draw();
+    updateFurniUI();
+    toastHint(gridMode ? '网格已开启：家具按 0.5m 网格对齐' : '网格已关闭：可自由摆放');
+  }
+  function currentCat() {
+    for (var i = 0; i < FURNI_CATS.length; i++) if (FURNI_CATS[i].id === furniCat) return FURNI_CATS[i];
+    return FURNI_CATS[0];
+  }
+  function buildFurniList() {
+    if (!furniList) return;
+    var cat = currentCat();
+    var html = '';
+    for (var i = 0; i < cat.types.length; i++) {
+      var t = cat.types[i], d = FURNI_TYPES[t];
+      if (!d) continue;
+      html += '<button class="furni-chip" type="button" data-type="' + t + '"><canvas class="furni-thumb" data-type="' + t + '"></canvas><span>' + d.name + '</span></button>';
+    }
+    furniList.innerHTML = html;
+    var thumbs = furniList.querySelectorAll('.furni-thumb');
+    for (var j = 0; j < thumbs.length; j++) drawFurniMini(thumbs[j], thumbs[j].getAttribute('data-type'), 0);
+  }
+  function drawFurniMini(target, type, rot) {
+    if (!target) return;
+    var isPreview = target === furniPreview;
+    var cssW = target.clientWidth || (isPreview ? 58 : 48);
+    var cssH = target.clientHeight || (isPreview ? 52 : 44);
+    var dpr = 2;
+    var pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
+    if (target.width !== pw) target.width = pw;
+    if (target.height !== ph) target.height = ph;
+    var c2 = target.getContext('2d');
+    if (!c2) return;
+    c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c2.clearRect(0, 0, cssW, cssH);
+    var def = type && FURNI_TYPES[type];
+    if (!def) {
+      c2.save();
+      c2.strokeStyle = '#cdb99f'; c2.lineWidth = 1.6; c2.lineCap = 'round'; c2.lineJoin = 'round';
+      var sx = cssW, sy = cssH;
+      c2.beginPath();
+      c2.moveTo(sx * 0.24, sy * 0.60); c2.lineTo(sx * 0.24, sy * 0.42);
+      c2.lineTo(sx * 0.76, sy * 0.42); c2.lineTo(sx * 0.76, sy * 0.60);
+      c2.moveTo(sx * 0.16, sy * 0.60); c2.lineTo(sx * 0.84, sy * 0.60); c2.lineTo(sx * 0.84, sy * 0.75); c2.lineTo(sx * 0.16, sy * 0.75); c2.closePath();
+      c2.moveTo(sx * 0.24, sy * 0.75); c2.lineTo(sx * 0.24, sy * 0.84);
+      c2.moveTo(sx * 0.76, sy * 0.75); c2.lineTo(sx * 0.76, sy * 0.84);
+      c2.stroke(); c2.restore();
+      return;
+    }
+    var boxes = [], i, j;
+    var miniSrc = furniViewBoxes(def, rot);
+    for (i = 0; i < miniSrc.length; i++) {
+      var b = miniSrc[i], xs = [], zs = [];
+      var cs = [[b[0], b[4]], [b[1], b[4]], [b[1], b[5]], [b[0], b[5]]];
+      for (j = 0; j < 4; j++) { var q = rotXZ(cs[j][0], cs[j][1], rot); xs.push(q[0]); zs.push(q[1]); }
+      var sv = (b.length >= 9 && isFinite(Number(b[8]))) ? Math.round(Number(b[8])) : 0;
+      var sh = (sv >= 1 && sv <= 4) ? sv : 0;
+      var topRatio = 1, fanAngle = 180, fanInner = 0, fanOrient = 0;
+      if (sh === 1 || sh === 3) {
+        topRatio = (b.length >= 10 && isFinite(Number(b[9]))) ? Number(b[9]) : (sh === 3 ? 0 : 1);
+        topRatio = Math.max(sh === 3 ? 0 : 0.02, Math.min(1, topRatio));
+      } else if (sh === 4) {
+        fanAngle = (b.length >= 10 && isFinite(Number(b[9]))) ? Math.max(10, Math.min(340, Number(b[9]))) : 180;
+        fanInner = (b.length >= 11 && isFinite(Number(b[10]))) ? Math.max(0, Math.min(0.9, Number(b[10]))) : 0;
+        var fo = (b.length >= 12 && isFinite(Number(b[11]))) ? Math.round(Number(b[11])) : 0;
+        fanOrient = (((fo + rot) % 4) + 4) % 4;
+      }
+      boxes.push({
+        x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: b[2], y1: b[3],
+        z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), color: b[6],
+        layer: (b.length >= 8 && isFinite(Number(b[7]))) ? Number(b[7]) : NaN,
+        shape: sh, topRatio: topRatio, fanAngle: fanAngle, fanInner: fanInner, fanOrient: fanOrient,
+        idx: i
+      });
+    }
+    function projRaw(x, y, z) { return [x * CY - z * SY, x * SP * SY - y * CP + z * SP * CY]; }
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (i = 0; i < boxes.length; i++) {
+      var bb = boxes[i], xa = [bb.x0, bb.x1], ya = [bb.y0, bb.y1], za = [bb.z0, bb.z1];
+      for (var a = 0; a < 2; a++) for (var d = 0; d < 2; d++) for (var e = 0; e < 2; e++) {
+        var r = projRaw(xa[a], ya[d], za[e]);
+        if (r[0] < minX) minX = r[0]; if (r[0] > maxX) maxX = r[0];
+        if (r[1] < minY) minY = r[1]; if (r[1] > maxY) maxY = r[1];
+      }
+    }
+    var bw = Math.max(0.001, maxX - minX), bh = Math.max(0.001, maxY - minY);
+    var pad = Math.max(4, Math.min(cssW, cssH) * 0.10);
+    var sc = Math.min((cssW - pad * 2) / bw, (cssH - pad * 2) / bh);
+    var ox2 = cssW / 2 - (minX + maxX) / 2 * sc, oy2 = cssH / 2 - (minY + maxY) / 2 * sc;
+    function proj(x, y, z) { var r = projRaw(x, y, z); return [ox2 + r[0] * sc, oy2 + r[1] * sc]; }
+    // 地面软影
+    var base = proj(0, 0, 0);
+    c2.save();
+    c2.translate(base[0], base[1] + Math.max(1.5, sc * 0.03));
+    c2.scale(1, 0.4);
+    var sr = Math.max(def.w, def.d) * sc * 0.52;
+    var sg = c2.createRadialGradient(0, 0, 0, 0, 0, sr);
+    sg.addColorStop(0, 'rgba(74,54,38,.22)'); sg.addColorStop(1, 'rgba(74,54,38,0)');
+    c2.fillStyle = sg; c2.beginPath(); c2.arc(0, 0, sr, 0, TAU); c2.fill();
+    c2.restore();
+    var lw = Math.max(1.0, Math.min(1.45, cssW / 42));
+    var hasShape = false;
+    for (i = 0; i < boxes.length; i++) if (boxes[i].shape) { hasShape = true; break; }
+    if (hasShape) {
+      var layeredMini = boxes.length > 0;
+      for (i = 0; i < boxes.length; i++) if (!isFinite(boxes[i].layer)) { layeredMini = false; break; }
+      if (layeredMini) {
+        boxes.sort(function (a, b2) { return a.layer !== b2.layer ? a.layer - b2.layer : a.idx - b2.idx; });
+      } else {
+        boxes.sort(function (a, b2) {
+          if (Math.abs(a.y0 - b2.y0) > 0.001) return a.y0 - b2.y0;
+          var da = baseDepth((a.x0 + a.x1) / 2, (a.z0 + a.z1) / 2);
+          var db = baseDepth((b2.x0 + b2.x1) / 2, (b2.z0 + b2.z1) / 2);
+          if (Math.abs(da - db) > 1e-6) return da - db;
+          return a.idx - b2.idx;
+        });
+      }
+      function drawMiniFace(pts3, fill) {
+        c2.beginPath();
+        for (var k = 0; k < 4; k++) {
+          var p2 = proj(pts3[k][0], pts3[k][1], pts3[k][2]);
+          if (k === 0) c2.moveTo(p2[0], p2[1]); else c2.lineTo(p2[0], p2[1]);
+        }
+        c2.closePath();
+        c2.fillStyle = fill; c2.fill();
+        c2.strokeStyle = INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
+      }
+      for (i = 0; i < boxes.length; i++) {
+        var ms = boxes[i];
+        if (ms.shape === 1 || ms.shape === 3) { drawCylinderObj(c2, proj, ms, lw, null); continue; }
+        if (ms.shape === 2) { drawSphereObj(c2, proj, ms, lw, null); continue; }
+        if (ms.shape === 4) { drawFanObj(c2, proj, ms, lw, null); continue; }
+        drawMiniFace([[ms.x1, ms.y0, ms.z0], [ms.x1, ms.y0, ms.z1], [ms.x1, ms.y1, ms.z1], [ms.x1, ms.y1, ms.z0]], shadeHex(ms.color, 0.8));
+        drawMiniFace([[ms.x0, ms.y0, ms.z1], [ms.x1, ms.y0, ms.z1], [ms.x1, ms.y1, ms.z1], [ms.x0, ms.y1, ms.z1]], shadeHex(ms.color, 0.93));
+        drawMiniFace([[ms.x0, ms.y1, ms.z0], [ms.x1, ms.y1, ms.z0], [ms.x1, ms.y1, ms.z1], [ms.x0, ms.y1, ms.z1]], shadeHex(ms.color, 1.1));
+      }
+    } else {
+      var faces = [];
+      function pushF(pts3, fill) {
+        var pts2 = [], cx = 0, cy = 0, cz = 0;
+        for (var k = 0; k < 4; k++) {
+          cx += pts3[k][0]; cy += pts3[k][1]; cz += pts3[k][2];
+          pts2.push(proj(pts3[k][0], pts3[k][1], pts3[k][2]));
+        }
+        faces.push({ pts: pts2, fill: fill, d: (cx / 4) * CAM_X + (cy / 4) * CAM_Y + (cz / 4) * CAM_Z });
+      }
+      for (i = 0; i < boxes.length; i++) {
+        var q2 = boxes[i];
+        pushF([[q2.x0, q2.y1, q2.z0], [q2.x1, q2.y1, q2.z0], [q2.x1, q2.y1, q2.z1], [q2.x0, q2.y1, q2.z1]], shadeHex(q2.color, 1.06));
+        pushF([[q2.x1, q2.y0, q2.z0], [q2.x1, q2.y0, q2.z1], [q2.x1, q2.y1, q2.z1], [q2.x1, q2.y1, q2.z0]], shadeHex(q2.color, 0.83));
+        pushF([[q2.x0, q2.y0, q2.z1], [q2.x1, q2.y0, q2.z1], [q2.x1, q2.y1, q2.z1], [q2.x0, q2.y1, q2.z1]], q2.color);
+      }
+      faces.sort(function (p, q3) { return p.d - q3.d; });
+      for (i = 0; i < faces.length; i++) {
+        var f = faces[i];
+        c2.beginPath();
+        c2.moveTo(f.pts[0][0], f.pts[0][1]);
+        for (var m2 = 1; m2 < 4; m2++) c2.lineTo(f.pts[m2][0], f.pts[m2][1]);
+        c2.closePath();
+        c2.fillStyle = f.fill; c2.fill();
+        c2.strokeStyle = INK; c2.lineWidth = lw; c2.lineJoin = 'round'; c2.stroke();
+      }
+    }
+  }
+  function sizeText(def) {
+    function f(m) { return String(Math.round(m * 10) / 10); }
+    return f(def.w) + ' × ' + f(def.d) + ' m';
+  }
+  function updateFurniUI() {
+    if (!furniPanel) return;
+    furniPanel.hidden = !furnitureMode;
+    if (furniBtn) {
+      furniBtn.classList.toggle('active', furnitureMode);
+      furniBtn.setAttribute('aria-expanded', furnitureMode ? 'true' : 'false');
+    }
+    if (furniCats) {
+      var cbs = furniCats.querySelectorAll('.cat-btn[data-cat]');
+      for (var ci = 0; ci < cbs.length; ci++) cbs[ci].classList.toggle('active', cbs[ci].getAttribute('data-cat') === furniCat);
+      var gb = furniCats.querySelector('.grid-btn');
+      if (gb) {
+        gb.classList.toggle('active', gridMode);
+        gb.setAttribute('aria-pressed', gridMode ? 'true' : 'false');
+      }
+    }
+    var chips = furniList ? furniList.querySelectorAll('.furni-chip') : [];
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('active', chips[i].getAttribute('data-type') === placingType);
+    var sel = furnitureSelected();
+    if (furniRotate) furniRotate.disabled = !sel && !placingType;
+    if (furniDelete) furniDelete.disabled = !sel;
+    if (furniClear) furniClear.disabled = !furniture.length;
+
+    // 面板预览：选择家具或选中已放家具时，显示 3D 模型、名称和占地尺寸
+    var ptype = null, prot = 0, pname = '家具预览', ptip = '选一件家具查看，再点地板放置';
+    if (placingType) {
+      ptype = placingType; prot = placingRot;
+      pname = FURNI_TYPES[ptype].name + ' · ' + sizeText(FURNI_TYPES[ptype]);
+      ptip = '点地板放置；点「旋转」换方向，再点一次家具取消';
+    } else if (sel) {
+      ptype = sel.type; prot = sel.rot;
+      pname = FURNI_TYPES[ptype].name + ' · ' + sizeText(FURNI_TYPES[ptype]);
+      ptip = '拖动移动；点「旋转」转 90°，也可以删除';
+    }
+    if (furniName) furniName.textContent = pname;
+    if (furniTip) furniTip.textContent = ptip;
+    drawFurniMini(furniPreview, ptype, prot);
+    canvas.style.cursor = defaultCursor();
+  }
+  function defaultCursor() { return (furnitureMode && placingType) ? 'crosshair' : 'default'; }
+  function updateGhostAt(pl) {
+    if (!furnitureMode || !placingType) {
+      if (ghost) { ghost = null; draw(); }
+      return;
+    }
+    if (!pointInPoly(pl.x, pl.y, floorPoly())) {
+      if (ghost) { ghost = null; draw(); }
+      return;
+    }
+    var f = localToFloor(pl.x, pl.y);
+    var probe = { type: placingType, x: f.x, z: f.z, rot: placingRot, id: '' };
+    clampFurni(probe);
+    var ok = !furniCollides(probe, null);
+    var ng = { type: placingType, x: probe.x, z: probe.z, rot: placingRot, valid: ok };
+    if (!ghost || ghost.x !== ng.x || ghost.z !== ng.z || ghost.rot !== ng.rot || ghost.valid !== ng.valid || ghost.type !== ng.type) {
+      ghost = ng;
+      draw();
+    }
+  }
+
+  function capturePointer(ev) { try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ } }
+  function releasePointer(ev) { try { canvas.releasePointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ } }
+  function activePointerCount() {
+    var n = 0;
+    for (var k in activePointers) if (activePointers.hasOwnProperty(k)) n++;
+    return n;
+  }
+  function twoPointerList() {
+    var out = [];
+    for (var k in activePointers) if (activePointers.hasOwnProperty(k)) out.push(activePointers[k]);
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ 画布手势：单指平移 / 双指缩放 / 家具放置拖动 */
+  function onCanvasDown(ev) {
+    var isMouse = ev.pointerType === 'mouse';
+    if (isMouse && ev.button > 0) {
+      // 鼠标中键 / 右键拖动：任何模式下都平移房间
+      ev.preventDefault();
+      var pm = pointerLocal(ev);
+      activePointers[ev.pointerId] = { x: pm.x, y: pm.y };
+      capturePointer(ev);
+      pointerGesture = { kind: 'pan', pointerId: ev.pointerId, startX: pm.x, startY: pm.y, startPanX: panX, startPanY: panY, moved: false };
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+    if (isMouse && ev.button !== 0) return;
+    ev.preventDefault();
+    var pl = pointerLocal(ev);
+    activePointers[ev.pointerId] = { x: pl.x, y: pl.y };
+    capturePointer(ev);
+    var count = activePointerCount();
+    if (count === 2) {
+      // 第二根手指落下：取消单指操作，进入双指缩放 / 平移
+      if (pointerGesture) {
+        if (pointerGesture.kind === 'furniDrag') {
+          var it = findFurni(pointerGesture.id);
+          if (it) { it.x = pointerGesture.origX; it.z = pointerGesture.origZ; }
+          updateFurniUI();
+          draw();
+        }
+        pointerGesture = null;
+      }
+      var pts = twoPointerList();
+      var dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+      pointerGesture = {
+        kind: 'pinch',
+        lastDist: Math.max(1, Math.sqrt(dx * dx + dy * dy)),
+        lastMidX: (pts[0].x + pts[1].x) / 2,
+        lastMidY: (pts[0].y + pts[1].y) / 2
+      };
+      canvas.style.cursor = 'grabbing';
+      ghost = null;
+      return;
+    }
+    if (count > 2) return;
+
+    // 单指 / 鼠标
+    if (!furnitureMode) {
+      pointerGesture = { kind: 'pan', pointerId: ev.pointerId, startX: pl.x, startY: pl.y, startPanX: panX, startPanY: panY, moved: false };
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+    if (placingType) {
+      ghost = null;
+      pointerGesture = { kind: 'place', pointerId: ev.pointerId, startX: pl.x, startY: pl.y, startPanX: panX, startPanY: panY, moved: false };
+      return;
+    }
+    var hit = hitFurniture(pl.x, pl.y);
+    if (hit) {
+      selectedFurniId = hit.id;
+      var f2 = localToFloor(pl.x, pl.y);
+      pointerGesture = {
+        kind: 'furniDrag', pointerId: ev.pointerId, id: hit.id,
+        offX: hit.x - f2.x, offZ: hit.z - f2.z, origX: hit.x, origZ: hit.z, moved: false
+      };
+      updateFurniUI();
+      draw();
+    } else {
+      if (selectedFurniId !== null) { selectedFurniId = null; updateFurniUI(); draw(); }
+      // 空白处单指拖动 = 平移房间
+      pointerGesture = { kind: 'pan', pointerId: ev.pointerId, startX: pl.x, startY: pl.y, startPanX: panX, startPanY: panY, moved: false };
+      canvas.style.cursor = 'grabbing';
+    }
+  }
+
+  function onCanvasMove(ev) {
+    var pl = pointerLocal(ev);
+    if (activePointers[ev.pointerId]) activePointers[ev.pointerId] = { x: pl.x, y: pl.y };
+    var g = pointerGesture;
+    if (g && g.kind === 'pinch') {
+      var pts = twoPointerList();
+      if (pts.length < 2) return;
+      ev.preventDefault();
+      var dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+      var dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+      var midX = (pts[0].x + pts[1].x) / 2, midY = (pts[0].y + pts[1].y) / 2;
+      var factor = dist / g.lastDist;
+      var rx = (midX - ox) / scale, ry = (midY - oy) / scale;
+      var nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewZoom * factor));
+      var ns = baseScale * nz;
+      var nox = midX - rx * ns, noy = midY - ry * ns;
+      viewZoom = nz;
+      panX = nox - baseCx - (baseOx - baseCx) * nz + (midX - g.lastMidX);
+      panY = noy - baseCy - (baseOy - baseCy) * nz + (midY - g.lastMidY);
+      clampPan(); applyView(); draw(); updateZoomUI();
+      g.lastDist = dist; g.lastMidX = midX; g.lastMidY = midY;
+      return;
+    }
+    if (!g) {
+      // 鼠标悬停时显示半透明放置预览
+      if (furnitureMode && placingType && activePointerCount() === 0 && ev.pointerType === 'mouse') updateGhostAt(pl);
+      return;
+    }
+    if (ev.pointerId !== g.pointerId) return;
+    ev.preventDefault();
+    if (g.kind === 'pan') {
+      var ddx = pl.x - g.startX, ddy = pl.y - g.startY;
+      if (Math.abs(ddx) > 2 || Math.abs(ddy) > 2) g.moved = true;
+      panX = g.startPanX + ddx; panY = g.startPanY + ddy;
+      clampPan(); applyView(); draw(); updateZoomUI();
+      return;
+    }
+    if (g.kind === 'place') {
+      var pdx = pl.x - g.startX, pdy = pl.y - g.startY;
+      if (Math.sqrt(pdx * pdx + pdy * pdy) > 9) {
+        // 待放置时按住拖动：改为平移房间（松手不会误放家具）
+        g.kind = 'pan';
+        g.moved = true;
+        panX = g.startPanX + pdx; panY = g.startPanY + pdy;
+        clampPan(); applyView(); draw(); updateZoomUI();
+        canvas.style.cursor = 'grabbing';
+      }
+      return;
+    }
+    if (g.kind === 'furniDrag') {
+      var f = localToFloor(pl.x, pl.y), item = findFurni(g.id);
+      if (!item) return;
+      var nx = f.x + g.offX, nz = f.z + g.offZ;
+      var oldX = item.x, oldZ = item.z;
+      item.x = nx; item.z = nz;
+      clampFurni(item);
+      if (furniCollides(item, item.id)) { item.x = oldX; item.z = oldZ; }
+      else if (Math.abs(item.x - oldX) > 0.01 || Math.abs(item.z - oldZ) > 0.01) g.moved = true;
+      draw();
+    }
+  }
+
+  function onCanvasUp(ev) {
+    if (!activePointers[ev.pointerId] && !pointerGesture) return;
+    var pl = pointerLocal(ev);
+    delete activePointers[ev.pointerId];
+    releasePointer(ev);
+    var g = pointerGesture;
+    if (g && g.kind === 'pinch') {
+      if (activePointerCount() < 2) {
+        pointerGesture = activePointerCount() > 0 ? { kind: 'blocked' } : null;
+        if (!pointerGesture) canvas.style.cursor = defaultCursor();
+      }
+      return;
+    }
+    if (!g || g.pointerId !== ev.pointerId) {
+      if (activePointerCount() === 0) pointerGesture = null;
+      return;
+    }
+    pointerGesture = null;
+    if (g.kind === 'place') {
+      if (ev.type === 'pointerup' && !g.moved) {
+        if (!pointInPoly(pl.x, pl.y, floorPoly())) {
+          toastHint('请点在房间地板上放置');
+        } else {
+          var f = localToFloor(pl.x, pl.y);
+          placeFurniture(placingType, f.x, f.z, placingRot);
+        }
+      }
+      canvas.style.cursor = defaultCursor();
+      return;
+    }
+    if (g.kind === 'furniDrag') {
+      if (ev.type === 'pointercancel') {
+        var it = findFurni(g.id);
+        if (it) { it.x = g.origX; it.z = g.origZ; }
+        draw();
+      } else if (g.moved) {
+        saveFurniture();
+      }
+      updateFurniUI();
+      canvas.style.cursor = defaultCursor();
+      draw();
+      return;
+    }
+    if (g.kind === 'pan') {
+      canvas.style.cursor = defaultCursor();
+    }
+  }
+  function onCanvasLeave() {
+    if (ghost) { ghost = null; draw(); }
+  }
+
+  /* ------------------------------------------------------------------ 墙体按钮与同步 */
+  function updateWallButton() {
+    if (wallIco) wallIco.innerHTML = WALL_ICONS[wallMode];
+    if (wallCaption) wallCaption.textContent = WALL_LABELS[wallMode];
+    if (wallBtn) {
+      wallBtn.className = 'wall-btn mode-' + wallMode;
+      wallBtn.setAttribute('aria-label', '墙体显示：' + WALL_LABELS[wallMode] + '，点击切换下一档');
+    }
+  }
+  function refreshInteriorWalls() {
+    interiorBoxes = buildInteriorWalls(loadSavedZones());
+    updateWallButton();
+  }
+  function toastHint(msg) {
+    if (!hintToast) return;
+    hintToast.textContent = msg;
+    hintToast.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(function () { hintToast.classList.remove('show'); }, 1800);
+  }
+
+  function draw() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    drawRoomShadow();
+    drawFloor();
+    drawRugLayer();
+    drawFloorGrid();
+    drawFurniFloorLayer();
+    drawWalls();
+    drawSceneFaces();
+  }
+
+  if (wallBtn) {
+    wallBtn.addEventListener('click', function () {
+      if (!interiorBoxes.length) {
+        toastHint('还没有内墙：先去「划分功能区」画出小房间');
+        return;
+      }
+      // 循环切换：全高 → 剖切 → 隐藏 → 全高
+      var idx = WALL_MODES.indexOf(wallMode);
+      wallMode = WALL_MODES[(idx + 1) % WALL_MODES.length];
+      try { localStorage.setItem(WALL_MODE_KEY, wallMode); } catch (e) { /* 忽略 */ }
+      updateWallButton();
+      draw();
+      if (wallMode === 'full') toastHint('墙体：全高');
+      else if (wallMode === 'cut') toastHint('墙体：剖切');
+      else toastHint('墙体：隐藏');
+    });
+  }
+
+  /* ------------------------------------------------------------------ 缩放按钮与滚轮 / 双指缩放（只缩放房间，不缩放界面按钮） */
+  if (zoomInBtn) zoomInBtn.addEventListener('click', function () { zoomAt(1.3, W / 2, baseCy); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function () { zoomAt(1 / 1.3, W / 2, baseCy); });
+  if (zoomResetBtn) zoomResetBtn.addEventListener('click', resetView);
+  window.addEventListener('wheel', function (ev) {
+    var t = ev.target;
+    // 家具面板里的横向列表仍然可以用滚轮滚动
+    if (!ev.ctrlKey && t && t.closest && t.closest('.furni-list, .furni-cats, .furni-panel')) return;
+    ev.preventDefault();
+    var pl = pointerLocal(ev);
+    var factor = Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.008 : 0.0014));
+    factor = Math.min(1.4, Math.max(0.7, factor));
+    zoomAt(factor, Math.min(W, Math.max(0, pl.x)), Math.min(H, Math.max(0, pl.y)));
+  }, { passive: false, capture: true });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (name) {
+    document.addEventListener(name, function (ev) { ev.preventDefault(); }, { passive: false, capture: true });
+  });
+  // 阻止浏览器把双指捏合当成整页缩放（包括按钮区域）；缩放只作用在房间画布上
+  function blockMultiTouch(ev) {
+    if (ev.touches && ev.touches.length > 1) ev.preventDefault();
+  }
+  document.addEventListener('touchstart', blockMultiTouch, { passive: false, capture: true });
+  document.addEventListener('touchmove', blockMultiTouch, { passive: false, capture: true });
+  // Ctrl / Cmd + / - / 0 也改为缩放房间，而不是浏览器整页缩放
+  window.addEventListener('keydown', function (ev) {
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomAt(1.3, W / 2, baseCy); }
+    else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); zoomAt(1 / 1.3, W / 2, baseCy); }
+    else if (ev.key === '0') { ev.preventDefault(); resetView(); }
+  });
+
+  /* ------------------------------------------------------------------ 家具面板与按钮 */
+  try {
+    if (localStorage.getItem(GRID_STORE_KEY) === '1') gridMode = true;
+  } catch (e) { /* 忽略 */ }
+  buildCats();
+  buildFurniList();
+  if (furniBtn) furniBtn.addEventListener('click', function () {
+    furnitureMode = !furnitureMode;
+    placingType = null;
+    placingRot = 0;
+    selectedFurniId = null;
+    ghost = null;
+    pointerGesture = null;
+    updateFurniUI();
+    draw();
+  });
+  if (furniCats) furniCats.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('.cat-btn') : null;
+    if (!btn) return;
+    if (btn.getAttribute('data-grid')) { toggleGridMode(); return; }
+    var id = btn.getAttribute('data-cat');
+    if (id === furniCat) return;
+    furniCat = id;
+    buildFurniList();
+    updateFurniUI();
+  });
+  if (furniList) furniList.addEventListener('click', function (ev) {
+    var chip = ev.target.closest ? ev.target.closest('.furni-chip') : null;
+    if (!chip) return;
+    var t = chip.getAttribute('data-type');
+    if (!FURNI_TYPES[t]) return;
+    if (placingType === t) placingType = null;
+    else { placingType = t; placingRot = 0; selectedFurniId = null; }
+    ghost = null;
+    updateFurniUI();
+    draw();
+  });
+  if (furniRotate) furniRotate.addEventListener('click', function () {
+    // 正在选家具待放置：旋转放置方向
+    if (placingType) {
+      placingRot = (placingRot + 1) % 4;
+      ghost = null;
+      updateFurniUI();
+      draw();
+      return;
+    }
+    var sel = furnitureSelected();
+    if (!sel) return;
+    var oldX = sel.x, oldZ = sel.z, oldRot = sel.rot;
+    sel.rot = (sel.rot + 1) % 4;
+    clampFurni(sel);
+    var why = furniCollides(sel, sel.id);
+    if (why) {
+      sel.x = oldX; sel.z = oldZ; sel.rot = oldRot;
+      toastHint(why === 'wall' ? '这里太窄，转不开' : '这里会碰到其他家具，转不开');
+    } else {
+      saveFurniture();
+    }
+    draw();
+    updateFurniUI();
+  });
+  if (furniDelete) furniDelete.addEventListener('click', function () {
+    var sel = furnitureSelected();
+    if (!sel) return;
+    furniture = furniture.filter(function (it) { return it.id !== sel.id; });
+    selectedFurniId = null;
+    saveFurniture();
+    draw();
+    updateFurniUI();
+  });
+  if (furniClear) furniClear.addEventListener('click', function () {
+    if (!furniture.length) { toastHint('还没有放置家具'); return; }
+    furniture = [];
+    selectedFurniId = null;
+    ghost = null;
+    pointerGesture = null;
+    saveFurniture();
+    draw();
+    updateFurniUI();
+    toastHint('已清除全部家具');
+  });
+
+  canvas.addEventListener('pointerdown', onCanvasDown);
+  canvas.addEventListener('pointermove', onCanvasMove);
+  canvas.addEventListener('pointerup', onCanvasUp);
+  canvas.addEventListener('pointercancel', onCanvasUp);
+  canvas.addEventListener('pointerleave', onCanvasLeave);
+  canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
+  // 从布局页返回、切回标签页或其他标签改了划分 / 家具 / 修复时，同步最新状态
+  function syncAll() {
+    FURNI_ORDER = window.FurniStore.getOrder ? window.FurniStore.getOrder() : FURNI_ORDER;
+    FURNI_CATS = window.FurniStore.getCats ? window.FurniStore.getCats() : FURNI_CATS;
+    FURNI_TYPES = window.FurniStore.getTypes();
+    var catOk = false;
+    for (var ci = 0; ci < FURNI_CATS.length; ci++) if (FURNI_CATS[ci].id === furniCat) { catOk = true; break; }
+    if (!catOk) furniCat = FURNI_CATS.length ? FURNI_CATS[0].id : 'bedroom';
+    if (placingType && !FURNI_TYPES[placingType]) placingType = null;
+    FURNI_HALF_CACHE = {};
+    buildCats();
+    buildFurniList();
+    refreshInteriorWalls();
+    furniture = loadFurniture();
+    if (selectedFurniId && !findFurni(selectedFurniId)) selectedFurniId = null;
+    ghost = null;
+    draw();
+    updateFurniUI();
+  }
+  window.addEventListener('storage', function (ev) {
+    if (ev.key === WALL_STORE_KEY || ev.key === FURNI_STORE_KEY || ev.key === window.FurniStore.STORE_KEY || (window.FurniStore.CUSTOM_STORE_KEY && ev.key === window.FurniStore.CUSTOM_STORE_KEY) || ev.key === null) syncAll();
+  });
+  window.addEventListener('focus', syncAll);
+  window.addEventListener('pageshow', syncAll);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) syncAll(); });
+
+  // 供后续玩法 / 联动对接：读取已放家具、把房间地面坐标（米）换算成屏幕坐标
+  window.RoomFurniture = {
+    getFurniture: function () {
+      return furniture.map(function (it) { return { id: it.id, type: it.type, x: it.x, z: it.z, rot: it.rot }; });
+    },
+    getView: function () { return { zoom: viewZoom, panX: panX, panY: panY }; },
+    projectFloor: function (x, z) {
+      var p = P(x, 0, z), r = canvas.getBoundingClientRect();
+      return { x: r.left + p[0], y: r.top + p[1] };
+    }
+  };
+
+  /* 部署好家具修复台后，编辑 api-config.js 填上后台地址或 GitHub 上的 repairs.json 直链，
+     所有玩家打开房间就会同步管理员保存的修复结果。
+     也可以用 ?api=后台地址 或 ?repairs=JSON地址 临时指定；都留空则离线使用本地存档。 */
+  var apiBase = window.FURNI_API_BASE || '';
+  var repairsUrl = window.FURNI_REPAIRS_JSON_URL || '';
+  try {
+    var qs = new URLSearchParams(location.search);
+    var qApi = qs.get('api'), qRep = qs.get('repairs');
+    if (qApi) apiBase = qApi;
+    if (qRep) repairsUrl = qRep;
+  } catch (e) { /* 忽略 */ }
+  if (apiBase || repairsUrl) {
+    window.FurniStore.setApiBase(apiBase);
+    window.FurniStore.setRepairsUrl(repairsUrl);
+    window.FurniStore.refreshFromServer(function (ok) {
+      if (ok) syncAll();
+    });
+  }
+
+  try {
+    var savedMode = localStorage.getItem(WALL_MODE_KEY);
+    if (WALL_MODES.indexOf(savedMode) >= 0) wallMode = savedMode;
+  } catch (e) { /* 忽略 */ }
+  furniture = loadFurniture();
+  refreshInteriorWalls();
+  updateFurniUI();
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>
